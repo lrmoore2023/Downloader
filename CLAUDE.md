@@ -197,6 +197,12 @@ stay dismissed. Checked-off external links live in `_pawchive_links.json` in the
   `/videos?user=<uuid>&sort=date&page=N&limit=50`), 0-based pages, stop at
   `count`. Login is optional: `POST /user/login` → 3-week user JWT, `POST
   /user/token` → 1-hour access token; on 401 the walk degrades to anonymous.
+  **iwara.ai** (AI-only sister site, platform `iwara_ai`, code `IwaraAI`) has no
+  API host of its own: it is the same `api.iwara.tv` with `X-Site: www.iwara.ai`
+  (`iw.make_session("iwara_ai")`), which swaps every listing to the .ai videos
+  (measured 2026-11-14: one account, 51 on .tv vs a disjoint 11 on .ai), so an .ai
+  link is its own manifest (`iwara_ai_<uuid>`). Accounts and the login are shared;
+  a .tv token unlocks .ai's members-only videos. Not feed-covered (fetched every check).
 - **hmvmania** (PMV tab) — WordPress; `/wp-json`, `?rest_route=` and admin-ajax
   are 403'd by a Cloudflare WAF rule for non-browsers, but the author **RSS feed**
   is not: `/author/<slug>/feed/?post_type=video[&paged=N]` (10/page, page 1 has no
