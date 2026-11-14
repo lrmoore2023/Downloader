@@ -309,12 +309,22 @@ def _videos_url(uuid, page, limit=50):
 # ── iwara tests ─────────────────────────────────────────────────────
 
 def test_iwara_urls():
-    assert iw.parse_profile_url("https://www.iwara.tv/profile/user1833289/videos") == {"username": "user1833289"}
-    assert iw.parse_profile_url("https://iwara.tv/profile/lumymmd") == {"username": "lumymmd"}
+    assert iw.parse_profile_url("https://www.iwara.tv/profile/user1833289/videos") ==         {"username": "user1833289", "platform": "iwara"}
+    assert iw.parse_profile_url("https://iwara.tv/profile/lumymmd") == {"username": "lumymmd", "platform": "iwara"}
     assert iw.parse_profile_url("https://www.iwara.tv/video/abc/slug") is None
     assert iw.video_url("5akn6caeqztwrjjyr", "hmv-gimme-moretifa") == \
         "https://www.iwara.tv/video/5akn6caeqztwrjjyr/hmv-gimme-moretifa"
     assert iw.video_url("abc") == "https://www.iwara.tv/video/abc"
+
+
+def test_iwara_ai_is_the_same_api_with_x_site():
+    assert iw.parse_profile_url("https://www.iwara.ai/profile/zwfy") == {"username": "zwfy", "platform": "iwara_ai"}
+    assert iw.profile_url("zwfy", "iwara_ai") == "https://www.iwara.ai/profile/zwfy"
+    assert iw.video_url("abc", "s", "iwara_ai") == "https://www.iwara.ai/video/abc/s"
+    ai, tv = iw.make_session("iwara_ai"), iw.make_session("iwara")
+    assert ai.headers["X-Site"] == "www.iwara.ai" and ai.headers["Origin"] == "https://www.iwara.ai"
+    assert "X-Site" not in tv.headers and tv.headers["Origin"] == "https://www.iwara.tv"
+    assert iw.parse_video(IW_VIDEO_4K, "iwara_ai")["url"].startswith("https://www.iwara.ai/video/")
 
 
 def test_iwara_parse_video():

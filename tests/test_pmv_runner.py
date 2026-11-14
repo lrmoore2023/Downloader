@@ -208,6 +208,18 @@ def test_iwara_401_falls_back_to_anonymous(tmp_path, monkeypatch):
     assert res["iwara_auth_failed"] and res["total_new"] == 1
 
 
+def test_iwara_ai_link_has_its_own_manifest_and_urls(tmp_path, monkeypatch):
+    _iw_pages(monkeypatch, [["a"]])
+    r = _runner(tmp_path)
+    r._sessions["iwara_ai"] = object()
+    res = r.run([_job(platform="iwara_ai", user_id="uuid-1"), _job(platform="iwara", user_id="uuid-1")])
+    ai = _load(tmp_path, "pc_1", "iwara_ai_uuid-1", "iwara_ai", "uuid-1")
+    tv = _load(tmp_path, "pc_1", "iwara_uuid-1", "iwara", "uuid-1")
+    assert ai["items"]["a"]["url"].startswith("https://www.iwara.ai/")
+    assert tv["items"]["a"]["url"].startswith("https://www.iwara.tv/")
+    assert res["total_new"] == 2 and not res["errors"]
+
+
 def test_iwara_resolves_uuid_from_username_when_missing(tmp_path, monkeypatch):
     _iw_pages(monkeypatch, [["a"]])
     monkeypatch.setattr(prm.iw, "fetch_profile", lambda *a, **k: {"id": "resolved", "name": "N", "username": "user1"})

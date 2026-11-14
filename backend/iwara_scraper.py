@@ -18,6 +18,12 @@ optional and layered on top. The flow (same one yt-dlp uses):
 and listing calls carry `Authorization: Bearer <accessToken>`. `IwaraAuth` owns
 that dance and degrades to anonymous (never raises into the listing loop) if
 credentials are missing or rejected.
+
+iwara.ai (AI-only sister site, platform `iwara_ai`) has no API host of its own
+(api.iwara.ai doesn't resolve). It is the same api.iwara.tv with an
+`X-Site: www.iwara.ai` header, which switches every listing to the .ai videos
+(measured 2026-11-14: one account, 51 videos on .tv and a disjoint 11 on .ai).
+Accounts and logins are shared between the two sites.
 """
 
 import base64
@@ -31,11 +37,13 @@ from backend.coomerfans_scraper import DEFAULT_UA
 
 API = "https://api.iwara.tv"
 SITE = "https://www.iwara.tv"
+SITES = {"iwara": SITE, "iwara_ai": "https://www.iwara.ai"}
+PLATFORMS = tuple(SITES)
 PAGE_LIMIT = 50
 MAX_PAGES = 2000
 
-_PROFILE_RE = re.compile(r"iwara\.tv/profile/([^/?#]+)", re.I)
-_VIDEO_RE = re.compile(r"iwara\.tv/videos?/([A-Za-z0-9]+)", re.I)
+_PROFILE_RE = re.compile(r"iwara\.(tv|ai)/profile/([^/?#]+)", re.I)
+_VIDEO_RE = re.compile(r"iwara\.(?:tv|ai)/videos?/([A-Za-z0-9]+)", re.I)
 
 
 class SiteError(Exception):
@@ -52,28 +60,40 @@ class AuthError(SiteError):
 
 # ── URLs ────────────────────────────────────────────────────────────
 
+def site_for(platform):
+    return SITES.get(platform or "iwara", SITE)
+
+
 def parse_profile_url(url):
+    """→ {"username", "platform": "iwara" | "iwara_ai"} or None."""
     m = _PROFILE_RE.search(url or "")
-    return {"username": m.group(1)} if m else None
+    if not m:
+        return None
+    return {"username": m.group(2), "platform": "iwara_ai" if m.group(1).lower() == "ai" else "iwara"}
 
 
-def profile_url(username):
-    return f"{SITE}/profile/{username}"
+def profile_url(username, platform="iwara"):
+    return f"{site_for(platform)}/profile/{username}"
 
 
-def video_url(video_id, slug=None):
-    return f"{SITE}/video/{video_id}" + (f"/{slug}" if slug else "")
+def video_url(video_id, slug=None, platform="iwara"):
+    return f"{site_for(platform)}/video/{video_id}" + (f"/{slug}" if slug else "")
 
 
-def make_session():
+def make_session(platform="iwara"):
+    """A session for one site. iwara.ai is selected by the X-Site header on the
+    shared API host — without it every listing returns the .tv videos."""
+    site = site_for(platform)
     s = requests.Session()
     s.headers.update({
         "User-Agent": DEFAULT_UA,
         "Accept": "application/json, text/plain, */*",
         "Accept-Language": "en-US,en;q=0.9",
-        "Origin": SITE,
-        "Referer": SITE + "/",
+        "Origin": site,
+        "Referer": site + "/",
     })
+    if site != SITE:
+        s.headers["X-Site"] = site.split("://", 1)[1]
     return s
 
 
@@ -100,7 +120,7 @@ def _norm_date(s):
     return s
 
 
-def parse_video(raw):
+def parse_video(raw, platform="iwara"):
     f = raw.get("file") or {}
     w, h = f.get("width"), f.get("height")
     quality = None
@@ -111,7 +131,7 @@ def parse_video(raw):
         "id": str(raw.get("id") or ""),
         "slug": raw.get("slug") or "",
         "title": raw.get("title") or "",
-        "url": video_url(raw.get("id"), raw.get("slug")),
+        "url": video_url(raw.get("id"), raw.get("slug"), platform),
         "date": _norm_date(raw.get("createdAt")),
         "duration": int(dur) if isinstance(dur, (int, float)) else None,
         "quality": quality,

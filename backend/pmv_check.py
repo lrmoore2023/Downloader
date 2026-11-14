@@ -56,7 +56,9 @@ MAX_PAGES = 40               # feed pages read past which the walk is called a g
 SEEN_CAP = 20000
 UNTRACKED_PER_UPLOADER = 20
 FEED_PLATFORMS = ("iwara", "pmvhaven", "rule34video")
-NO_FEED_PLATFORMS = ("hmvmania", "twitter")
+# iwara_ai: the check reads only the .tv followed feed, so .ai links are
+# fetched directly every check rather than wrongly counted as covered.
+NO_FEED_PLATFORMS = ("hmvmania", "twitter", "iwara_ai")
 STATE_VERSION = 1
 
 

@@ -381,7 +381,7 @@ function renderPmvSite(s, idx, titleMap) {
     let warn = '';
     if (s.last_error) warn = `<div class="pmv-warn pmv-warn-error">${escapeHtml(s.last_error)}</div>`;
     else if (!isChrono && !s.initial_complete) warn = '<div class="pmv-warn">Not numbered yet — run <b>Fetch latest</b> once to walk the whole catalogue.</div>';
-    if (s.platform === 'iwara' && pmvDetail && pmvDetail.iwara_configured === false) {
+    if ((s.platform === 'iwara' || s.platform === 'iwara_ai') && pmvDetail && pmvDetail.iwara_configured === false) {
         warn += '<div class="pmv-warn">Not logged in to iwara — videos hidden from guests are missing. Add your login under Settings ▸ Iwara, then <b>Full rescan</b>' +
                 (s.counts && s.counts.downloaded ? ' and <b>Renumber</b>' : '') + '.</div>';
     }
@@ -469,7 +469,7 @@ function renderPmvRow(it, s, titleMap) {
     if (it.status === 'unreviewed' && !it.initial && !it.gone && !it.excluded) b.push('<span class="badge pmv-new" title="New since you started tracking — also listed under Latest">new</span>');
     if (it.excluded) b.push('<span class="badge badge-skipped" title="Not a release — holds no catalogue number">not counted</span>');
     if (it.quality) b.push(`<span class="badge badge-q${it.quality >= 2160 ? ' badge-4k' : ''}" title="Best quality offered">${it.quality >= 2160 ? '4K' : it.quality + 'p'}</span>`);
-    else if (s.platform === 'iwara' && !it.gone) b.push('<span class="badge badge-q" style="opacity:.45" title="iwara only records dimensions for newer uploads; the API returns nothing for this one">? p</span>');
+    else if ((s.platform === 'iwara' || s.platform === 'iwara_ai') && !it.gone) b.push('<span class="badge badge-q" style="opacity:.45" title="iwara only records dimensions for newer uploads; the API returns nothing for this one">? p</span>');
     if (it.gone) b.push('<span class="badge badge-gone" title="No longer listed on the site — its number is kept">gone</span>');
     if (it.backfilled) b.push('<span class="badge badge-backfilled" title="Appeared after newer posts had already been numbered">backfilled</span>');
     if (it.shifted) b.push(`<span class="badge badge-shifted" onclick="pmvAckShift('${s.link_key}', '${it.id}')"
@@ -667,6 +667,7 @@ function closePmvEditor() {
 
 function pmvPlatformLabel(l) {
     return { rule34video: { badge: 'rule34video', cls: '' }, iwara: { badge: 'iwara', cls: 'badge-twitter' },
+             iwara_ai: { badge: 'iwara.ai', cls: 'badge-twitter' },
              pawchive: { badge: (l.service || 'pawchive'), cls: 'badge-pawchive' },
              hmvmania: { badge: 'hmvmania', cls: 'badge-derpibooru' },
              pmvhaven: { badge: 'pmvhaven', cls: 'badge-discord' },
@@ -721,7 +722,7 @@ function pmvEdRemove(i) {
 
 function pmvEdDescribe(info) {
     const who = info.display_name || info.username || info.user_id || '?';
-    const site = { rule34video: 'rule34video', iwara: 'iwara', pawchive: `pawchive (${info.service || '?'})`,
+    const site = { rule34video: 'rule34video', iwara: 'iwara', iwara_ai: 'iwara.ai (AI)', pawchive: `pawchive (${info.service || '?'})`,
                    hmvmania: 'HMVMania', pmvhaven: 'PMVHaven', twitter: 'X / Twitter (videos on /media)' }[info.platform] || info.platform;
     return `Detected: ${site} — ${who}` + (info.note ? ` (${info.note})` : '');
 }
@@ -741,7 +742,7 @@ async function pmvEdPreview() {
     if (document.getElementById('pmvEdNewLink').value.trim() !== url) return;   // typed more since
     preview.textContent = info && info.valid
         ? pmvEdDescribe(info) + '  ·  click Add site'
-        : 'Unrecognized URL — expected rule34video.com/members/…, iwara.tv/profile/…, pawchive.pw/{service}/user/…, hmvmania.com/author/…, pmvhaven.com/profile/…, or x.com/{user}/media';
+        : 'Unrecognized URL — expected rule34video.com/members/…, iwara.tv/profile/… (or iwara.ai), pawchive.pw/{service}/user/…, hmvmania.com/author/…, pmvhaven.com/profile/…, or x.com/{user}/media';
     if (info && info.valid && info.platform === 'twitter') {
         try {
             const acc = await pywebview.api.pmv_accounts_status();
@@ -749,7 +750,7 @@ async function pmvEdPreview() {
             if (tw && !tw.signed_in) preview.textContent += '   ⚠ ' + (tw.message || 'X needs a signed-in session — add cookies under Settings ▸ Twitter.');
         } catch (e) { /* ignore */ }
     }
-    if (info && info.valid && info.platform === 'iwara') {
+    if (info && info.valid && (info.platform === 'iwara' || info.platform === 'iwara_ai')) {
         try {
             const st = await pywebview.api.iwara_login_status();
             if (st && !st.configured) {
@@ -763,7 +764,7 @@ function pmvEdSameSite(a, b) {
     if (a.platform !== b.platform) return false;
     if (a.platform === 'pawchive') return a.service === b.service && a.user_id === b.user_id;
     if (a.platform === 'twitter') return (a.username || a.user_id || '').toLowerCase() === (b.username || b.user_id || '').toLowerCase();
-    if (a.platform === 'iwara' || a.platform === 'pmvhaven') return (a.user_id && a.user_id === b.user_id)
+    if (a.platform === 'iwara' || a.platform === 'iwara_ai' || a.platform === 'pmvhaven') return (a.user_id && a.user_id === b.user_id)
         || (a.username || '').toLowerCase() === (b.username || '').toLowerCase();
     return a.user_id === b.user_id;
 }

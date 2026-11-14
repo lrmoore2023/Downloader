@@ -11,7 +11,7 @@ let pmvLatestSite = '';
 let pmvLatestSearch = '';
 let pmvLatestSeq = 0;
 
-const PMV_SITE_LABEL = { rule34video: 'rule34video', iwara: 'iwara', pmvhaven: 'PMVHaven',
+const PMV_SITE_LABEL = { rule34video: 'rule34video', iwara: 'iwara', iwara_ai: 'iwara.ai', pmvhaven: 'PMVHaven',
                          pawchive: 'pawchive', hmvmania: 'HMVMania', twitter: 'Twitter' };
 
 function pmvRowKey(it) { return `${it.creator_id}|${it.link_key}|${it.id}`; }

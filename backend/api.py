@@ -3708,20 +3708,20 @@ class Api:
                         "username": name, "display_name": name,
                         "url": r34.member_url(uid), "site_code": pt.default_site_code("rule34video")}
             return {"valid": False}
-        if "iwara.tv" in low:
+        if "iwara.tv" in low or "iwara.ai" in low:
             m = iw.parse_profile_url(url)
             if not m:
                 return {"valid": False}
-            username = m["username"]
+            username, platform = m["username"], m["platform"]
             uuid, name = "", ""
             try:
-                p = iw.fetch_profile(iw.make_session(), username)
+                p = iw.fetch_profile(iw.make_session(platform), username)
                 uuid, name = p.get("id") or "", p.get("name") or ""
             except Exception:
                 pass
-            return {"valid": True, "platform": "iwara", "user_id": uuid, "username": username,
-                    "display_name": name, "url": iw.profile_url(username),
-                    "site_code": pt.default_site_code("iwara"),
+            return {"valid": True, "platform": platform, "user_id": uuid, "username": username,
+                    "display_name": name, "url": iw.profile_url(username, platform),
+                    "site_code": pt.default_site_code(platform),
                     "note": "" if uuid else "profile lookup failed — will retry on fetch"}
         if "hmvmania.com" in low:
             m = hmv.parse_author_url(url)
@@ -3788,7 +3788,7 @@ class Api:
         if not isinstance(raw, dict):
             return None
         link = dict(raw)
-        if not link.get("platform") or (link["platform"] not in ("iwara", "pmvhaven") and not link.get("user_id")):
+        if not link.get("platform") or (link["platform"] not in ("iwara", "iwara_ai", "pmvhaven") and not link.get("user_id")):
             info = self.resolve_pmv_link(link.get("url", ""))
             if not info.get("valid"):
                 return None
@@ -3812,7 +3812,7 @@ class Api:
                 return None
             if out["site_code"] == "Pawchive":          # old generic default → origin service
                 out["site_code"] = pt.default_site_code("pawchive", out["service"])
-        elif link["platform"] in ("iwara", "pmvhaven"):
+        elif link["platform"] in ("iwara", "iwara_ai", "pmvhaven"):
             if not out["username"] and not out["user_id"]:
                 return None
         elif link["platform"] == "twitter":
@@ -3873,7 +3873,7 @@ class Api:
             if link is None:
                 bad = raw.get("url", "?") if isinstance(raw, dict) else raw
                 return {"error": f"Unrecognized link: {bad}"}
-            key = pt.link_key(link) if (link.get("user_id") or link["platform"] not in ("iwara", "pmvhaven")) \
+            key = pt.link_key(link) if (link.get("user_id") or link["platform"] not in ("iwara", "iwara_ai", "pmvhaven")) \
                 else f"{link['platform']}_@{link['username'].lower()}"
             if key in seen:
                 continue

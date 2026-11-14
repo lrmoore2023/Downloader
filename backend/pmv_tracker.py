@@ -43,16 +43,17 @@ VERSION = 1
 
 LOCKED = "locked"
 CHRONOLOGICAL = "chronological"
-PLATFORMS = ("rule34video", "iwara", "pawchive", "hmvmania", "pmvhaven", "twitter")
+PLATFORMS = ("rule34video", "iwara", "iwara_ai", "pawchive", "hmvmania", "pmvhaven", "twitter")
 NUMBERING_FOR_PLATFORM = {
     "rule34video": LOCKED,
     "iwara": LOCKED,
+    "iwara_ai": LOCKED,
     "pawchive": CHRONOLOGICAL,
     "hmvmania": LOCKED,
     "pmvhaven": LOCKED,
     "twitter": CHRONOLOGICAL,
 }
-DEFAULT_SITE_CODES = {"rule34video": "R34", "iwara": "Iwara", "pawchive": "Pawchive",
+DEFAULT_SITE_CODES = {"rule34video": "R34", "iwara": "Iwara", "iwara_ai": "IwaraAI", "pawchive": "Pawchive",
                       "hmvmania": "HMVMania", "pmvhaven": "PMVHaven", "twitter": "Twitter"}
 STATUSES = ("unreviewed", "downloaded", "skipped")
 

@@ -55,6 +55,7 @@ class PmvRunner:
     THROTTLES = {
         "rule34video": (1.0, 0.5, 30.0),
         "iwara": (0.7, 0.3, 30.0),
+        "iwara_ai": (0.7, 0.3, 30.0),
         "pawchive": (1.5, 1.0, 60.0),
         "hmvmania": (1.5, 1.0, 60.0),      # WordPress feed behind Cloudflare: be gentle
         "pmvhaven": (0.7, 0.3, 30.0),
@@ -89,8 +90,8 @@ class PmvRunner:
         if s is None:
             if platform == "rule34video":
                 s = r34.make_session()
-            elif platform == "iwara":
-                s = iw.make_session()
+            elif platform in iw.PLATFORMS:
+                s = iw.make_session(platform)
             elif platform == "hmvmania":
                 s = hmv.make_session()
             elif platform == "pmvhaven":
@@ -160,6 +161,7 @@ class PmvRunner:
                 self._emit("start", job, f"{label}: fetching…")
                 try:
                     fetcher = {"rule34video": self._fetch_r34, "iwara": self._fetch_iwara,
+                               "iwara_ai": self._fetch_iwara,
                                "pawchive": self._fetch_pawchive, "hmvmania": self._fetch_hmvmania,
                                "pmvhaven": self._fetch_pmvhaven, "twitter": self._fetch_twitter}.get(platform)
                     if fetcher is None:
@@ -301,8 +303,9 @@ class PmvRunner:
 
     def _fetch_iwara(self, job, manifest):
         link, mode = job["link"], job.get("mode", "latest")
-        session = self._session("iwara")
-        throttle = self._throttles["iwara"]
+        platform = link.get("platform") or "iwara"      # iwara | iwara_ai (one login for both)
+        session = self._session(platform)
+        throttle = self._throttles[platform]
         auth = self._iwara()
         token = auth.access_token() if auth.enabled else None
         uuid = link.get("user_id") or ""
@@ -317,7 +320,8 @@ class PmvRunner:
         while True:
             attempts += 1
             try:
-                return self._walk_iwara(job, manifest, session, uuid, token, throttle, incremental)
+                return self._walk_iwara(job, manifest, session, uuid, token, throttle, incremental,
+                                        platform)
             except iw.AuthError as e:
                 if token and attempts == 1:
                     token = auth.access_token(force_refresh=True)
@@ -331,13 +335,14 @@ class PmvRunner:
             except iw.SiteError as e:
                 raise LinkError(f"iwara: {e}")
 
-    def _walk_iwara(self, job, manifest, session, uuid, token, throttle, incremental):
+    def _walk_iwara(self, job, manifest, session, uuid, token, throttle, incremental,
+                    platform="iwara"):
         known = manifest.get("items", {})
         fetched, pos, stopped_early = [], 0, False
         for page, results, count in iw.iter_videos(session, uuid, token, throttle, self._cancelled):
             all_known = True
             for raw in results:
-                it = iw.parse_video(raw)
+                it = iw.parse_video(raw, platform)
                 if not it["id"]:
                     continue
                 it["pos"] = pos
