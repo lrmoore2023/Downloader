@@ -172,6 +172,43 @@ const STRADDLE = [
   check((await ext.r34DaySeq('3826231', '4180000', '2026.01.02')) === null, 'r34DaySeq: alone that day');
   check((await ext.r34DaySeq('3826231', '9999999', '2026.01.03')) === null, 'r34DaySeq: id not listed');
   check(reqs < 40, `r34DaySeq stays cheap (${reqs} requests for 4 lookups)`, reqs);
+
+  // ── 34hub downloader (hub34.js) ─────────────────────────────────
+  const hub = require(path.join(__dirname, '..', 'chrome-extension', 'hub34.js'));
+  const MASTER = 'https://cdn.test/videos/01M91KZMB0E6KBXPY3F0GGFZ2B/master.m3u8?v=1';
+  const masterTxt = [
+    '#EXTM3U', '#EXT-X-VERSION:7',
+    '#EXT-X-STREAM-INF:BANDWIDTH=5457079,AVERAGE-BANDWIDTH=3904854,RESOLUTION=1920x1080,CODECS="av01.0.09M.08,mp4a.40.2"',
+    'renditions/av1/1080p/playlist.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=11890263,AVERAGE-BANDWIDTH=7066529,RESOLUTION=3840x2160,CODECS="av01.0.13M.08,mp4a.40.2"',
+    'renditions/av1/4k/playlist.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=9867399,AVERAGE-BANDWIDTH=7376313,RESOLUTION=1920x1080,CODECS="avc1.64002a,mp4a.40.2"',
+    'renditions/h264/1080p/playlist.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=12998980,AVERAGE-BANDWIDTH=10849199,RESOLUTION=3840x2160,CODECS="avc1.640034,mp4a.40.2"',
+    'renditions/h264/4k/playlist.m3u8',
+  ].join('\n');
+  const vars = hub.parseMaster(masterTxt, MASTER);
+  check(vars.length === 4, 'hub34 parseMaster: four renditions', vars.length);
+  const best = hub.pickBest(vars);
+  check(best.url === 'https://cdn.test/videos/01M91KZMB0E6KBXPY3F0GGFZ2B/renditions/h264/4k/playlist.m3u8',
+    'hub34 pickBest: 4K, H.264 over AV1', best.url);
+  check(/av1\/4k/.test(hub.pickBest(vars, false).url), 'hub34 pickBest: AV1 when preferred');
+  const media = hub.parseMedia('#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\n#EXTINF:6.0,\nseg_0000.m4s\n#EXTINF:4.5,\nseg_0001.m4s\n#EXT-X-ENDLIST', best.url);
+  check(media.init.endsWith('/h264/4k/init.mp4') && media.segs.length === 2 && media.duration === 10.5,
+    'hub34 parseMedia: init + segments + duration', media);
+  let threw = '';
+  try { hub.parseMedia('#EXT-X-KEY:METHOD=AES-128,URI="k"\n#EXTINF:6,\na.ts', best.url); } catch (e) { threw = e.message; }
+  check(/encrypted/.test(threw), 'hub34 parseMedia: refuses encrypted streams', threw);
+  check(hub.videoIdFromPath('/videos/01m91kzmb0e6kbxpy3f0ggfz2b/fap-hero-ascend') === '01m91kzmb0e6kbxpy3f0ggfz2b',
+    'hub34 videoIdFromPath');
+  check(hub.videoIdFromPath('/creators/someone') === null, 'hub34 videoIdFromPath: not a video page');
+  const html = '"src":"https:\\u002F\\u002Fcdn.test\\u002Fvideos\\u002F01OTHERVIDEO000000000000AB\\u002Fmaster.m3u8"'
+    + ' "src":"https:\\u002F\\u002Fcdn.test\\u002Fvideos\\u002F01M91KZMB0E6KBXPY3F0GGFZ2B\\u002Fmaster.m3u8?v=c0"';
+  check(hub.masterFromText(html, '01m91kzmb0e6kbxpy3f0ggfz2b')
+    === 'https://cdn.test/videos/01M91KZMB0E6KBXPY3F0GGFZ2B/master.m3u8?v=c0',
+    'hub34 masterFromText: this video, not a related one');
+  check(hub.safeName('FAP HERO | ASCEND: "x"') === 'FAP HERO - ASCEND- -x-', 'hub34 safeName', hub.safeName('FAP HERO | ASCEND: "x"'));
+
   console.log(fails ? `\n${fails} check(s) failed.` : '\nAll checks passed.');
   process.exit(fails ? 1 : 0);
 })();

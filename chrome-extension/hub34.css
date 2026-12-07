@@ -1,0 +1,49 @@
+/* 34hub downloader — floating button, same pill look as .pmvx-btn */
+.hubx-box {
+  all: initial;
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 2147483000;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.hubx-box[hidden] { display: none; }
+.hubx-btn {
+  all: initial;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #3fb6a8;
+  background: rgba(11, 14, 19, 0.85);
+  color: #56d3c3;
+  font: 600 12px/1.4 ui-monospace, "JetBrains Mono", Consolas, monospace;
+  letter-spacing: 0.2px;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.hubx-btn[data-state="ready"]:hover { background: #3fb6a8; color: #0b0e13; }
+.hubx-btn[data-state="wait"] { color: #9aa4b2; border-color: #4a5260; cursor: default; }
+.hubx-btn[data-state="busy"] { color: #e0a64b; border-color: #e0a64b; }
+.hubx-btn[data-state="ok"] { background: #46c08a; border-color: #46c08a; color: #0b0e13; }
+.hubx-btn[data-state="err"] { color: #f0857a; border-color: #f0857a; border-style: dashed; }
+.hubx-sub {
+  all: initial;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(11, 14, 19, 0.75);
+  color: #c9d1d9;
+  font: 400 11px/1.4 ui-monospace, "JetBrains Mono", Consolas, monospace;
+  white-space: nowrap;
+  max-width: 60vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hubx-sub:empty { display: none; }

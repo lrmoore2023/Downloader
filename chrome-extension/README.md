@@ -73,6 +73,25 @@ name) and saves it as Settings ▸ Bluesky. Chrome stays signed in. Revoke it an
 time at bsky.app ▸ Settings ▸ Privacy and security ▸ App passwords. If the saved
 password still works, clicking again changes nothing.
 
+## 34hub: download the best quality
+
+On a 34hub.tv video page (`/videos/<id>/…`) a button floats bottom-right:
+**⬇ Download 4K**, with the resolution, codec and estimated size under it. Click
+it, choose where to save, and it saves the highest-resolution rendition the
+player offers as one `.mp4` named `<title> [2160p].mp4`. While it runs the
+button shows the progress and speed; click it again to cancel. It follows the
+site's in-page navigation, so it always belongs to the video on screen.
+
+How: the site streams HLS as unencrypted fragmented MP4 (`init.mp4` +
+`seg_NNNN.m4s`) from its CDN, so the init segment plus every media segment, in
+order, is already a complete MP4. Nothing is remuxed or re-encoded. The file is
+written straight to disk through Chrome's save dialog, so a 2 GB video never
+sits in memory. At equal resolution **H.264** is picked over AV1 (bigger, but it
+plays and edits everywhere); set `PREFER_H264 = false` at the top of `hub34.js`
+for the smaller AV1 file. It is the best stream the player has, which is a
+re-encode, not necessarily the uploader's original file. The only requests are
+to 34hub.tv's own CDN; nothing goes to the app.
+
 ## Install (unpacked)
 
 1. Open `chrome://extensions`.

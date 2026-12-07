@@ -70,7 +70,11 @@ broken precisely because only `pytest` was run. `pytest` is also not in
   `chrome-extension/` is a standalone MV3 extension (load unpacked) that copies
   `SITE - YYYY.MM.DD - ` from a video page, resolving the same-day count from the
   uploader's listing on click; `node tools/pmvx_check.js` runs its offline checks
-  (pass a dir of saved video pages to also check the date extractors).
+  (pass a dir of saved video pages to also check the date extractors). Its second
+  content script, `hub34.js` (+ `hub34.css`, 34hub.tv only), is a self-contained
+  downloader: it saves the highest-resolution HLS rendition (H.264 over AV1 at
+  equal height) by joining the fMP4 `init.mp4` + segments to disk. The same check
+  script covers its playlist parsing.
 - **PMV ▸ Latest / Check for new**: `backend/pmv_feeds.py` (each site's *followed*
   feed), `backend/pmv_check.py` (the check job: feeds → only the changed links
   through the unchanged `PmvRunner`), `frontend/js/pmv_latest.js` (the unified
