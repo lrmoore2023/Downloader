@@ -734,7 +734,7 @@ class PawchiveRunner:
                         continue
                     # Skip a link the user checked off in the URL tab — never re-grab it
                     # (same rule as a dismissed error). Unchecked links stay up for grabs.
-                    if self._links and self._links.is_resolved(post["post_id"], l["url"]):
+                    if self._links and self._links.is_resolved(post["post_id"], l["url"], post.get("service")):
                         continue
                     ext_jobs.append({
                         "jobkind": "ext",

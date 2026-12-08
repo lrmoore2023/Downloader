@@ -165,6 +165,22 @@ class PawchiveLinks:
         except OSError:
             pass
 
+    # ── post slots ───────────────────────────────────────────────
+    def _slot(self, post_id, service=None):
+        """The key a post is stored under. One manifest holds every pawchive site
+        of a creator (Fanbox + Subscribestar + …), but post ids are only unique
+        per site — so a post whose id is already held by ANOTHER site's post is
+        stored as '<service>:<id>' instead of overwriting it. The first post to
+        claim an id keeps the bare key, so existing manifests are unchanged and
+        the slot is stable across runs. That key is also the post's `post_id` in
+        pending()/flagged() and in link keys, so check-offs find it again."""
+        pid = str(post_id)
+        svc = (service or "").strip().lower()
+        cur = self.data.get("posts", {}).get(pid)
+        if not svc or cur is None or (cur.get("service") or "").lower() in ("", svc):
+            return pid
+        return f"{svc}:{pid}"
+
     # ── mutation ─────────────────────────────────────────────────
     def upsert_post(self, post, link_states=None):
         """Record a post's text + external links, merging over any prior state.
@@ -178,7 +194,7 @@ class PawchiveLinks:
         link_states = link_states or {}
         with self._lock:
             posts = self.data.setdefault("posts", {})
-            pid = post["post_id"]
+            pid = self._slot(post["post_id"], post.get("service"))
             prev_links = (posts.get(pid) or {}).get("links", {})
 
             links = {}
@@ -255,11 +271,12 @@ class PawchiveLinks:
         return n
 
     # ── queries ──────────────────────────────────────────────────
-    def is_resolved(self, post_id, url):
+    def is_resolved(self, post_id, url, service=None):
         """True if the user checked this link off (so the runner must not re-grab it —
-        same rule as a dismissed error). Unknown links are NOT resolved (up for grabs)."""
+        same rule as a dismissed error). Unknown links are NOT resolved (up for grabs).
+        `service` picks the right post when two sites share an id (see _slot)."""
         with self._lock:
-            link = (self.data.get("posts", {}).get(post_id, {})
+            link = (self.data.get("posts", {}).get(self._slot(post_id, service), {})
                     .get("links", {}).get(url))
             return bool(link and link.get("resolved"))
 
@@ -291,6 +308,7 @@ class PawchiveLinks:
                         "post_id": p["post_id"],
                         "title": p.get("title", ""),
                         "post_url": p.get("url", ""),
+                        "service": p.get("service", ""),
                         "date": p.get("date", ""),
                         "prefix": p.get("prefix", ""),
                         "url": link["url"],
@@ -323,6 +341,7 @@ class PawchiveLinks:
                     "post_id": p["post_id"],
                     "title": p.get("title", ""),
                     "post_url": p.get("url", ""),
+                    "service": p.get("service", ""),
                     "date": p.get("date", ""),
                     "prefix": p.get("prefix", ""),
                     "media_kinds": kinds,
