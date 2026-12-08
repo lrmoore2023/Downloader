@@ -1890,6 +1890,14 @@ details.help .help-body {
     user-select: text;
 }
 .panel-search:focus { outline: none; border-color: var(--accent); }
+/* Site chips in an attention panel's header (one site at a time). */
+.panel-sites { display: flex; flex-wrap: wrap; gap: 4px; flex-shrink: 0; }
+.site-chip .chip-count { opacity: 0.7; font-weight: 500; }
+.btn-tiny.site-chip.active {
+    border-color: var(--accent-line);
+    color: var(--accent-text);
+    background: var(--accent-soft);
+}
 .pending-list .f-hide { display: none !important; }
 
 .err-year {

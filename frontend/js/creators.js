@@ -290,11 +290,55 @@ function isHighlightHost(host) {
 // not removed) and cleared when the creator changes. While a filter is active
 // the panel's bulk button acts on the shown rows only.
 const panelFilter = { pendingLinks: '', errorLinks: '' };
+// Site chips: show one site's rows only ('' = every site). Items carry `site`
+// (fanbox, subscribestar, onlyfans, twitter, …) + `site_label` from the backend;
+// post groups carry it as data-site. Cleared with the text filter.
+const panelSite = { pendingLinks: '', errorLinks: '' };
 let _panelFilterFor = null;   // creator the filters belong to (cleared on switch)
 
 function resetPanelFilters() {
     panelFilter.pendingLinks = '';
     panelFilter.errorLinks = '';
+    panelSite.pendingLinks = '';
+    panelSite.errorLinks = '';
+}
+
+// Is the panel narrowed (text or site)? Bulk buttons then act on shown rows only.
+function panelFiltering(panelId) {
+    return panelFilterWords(panelId).length > 0 || !!panelSite[panelId];
+}
+
+// "All · Fanbox 12 · Subscribestar 40" chips for a panel's header — only when its
+// rows come from two or more sites. `counted` = [{site, site_label}] one per row.
+function panelSiteChips(panelId, counted) {
+    const order = [], n = {}, label = {};
+    counted.forEach(i => {
+        const k = i.site || '';
+        if (!(k in n)) { order.push(k); n[k] = 0; label[k] = i.site_label || k || 'Other'; }
+        n[k] += 1;
+    });
+    if (panelSite[panelId] && !(panelSite[panelId] in n)) panelSite[panelId] = '';
+    if (order.length < 2) return '';
+    order.sort((a, b) => label[a].localeCompare(label[b]));
+    const cur = panelSite[panelId];
+    const chip = (k, text, count) => `<button class="btn-tiny site-chip${cur === k ? ' active' : ''}"
+        data-site="${escapeHtml(k)}" aria-pressed="${cur === k}"
+        onclick="event.stopPropagation(); setPanelSite('${panelId}', '${encodeURIComponent(k)}')"
+        title="${k ? 'Show only ' + escapeHtml(text) : 'Show every site'}">${escapeHtml(text)} <span class="chip-count">${count}</span></button>`;
+    return `<span class="panel-sites" role="group" aria-label="Show site">${chip('', 'All', counted.length)}${order.map(k => chip(k, label[k], n[k])).join('')}</span>`;
+}
+
+function setPanelSite(panelId, encKey) {
+    panelSite[panelId] = decodeURIComponent(encKey || '');
+    const panel = document.getElementById(panelId);
+    if (panel) panel.querySelectorAll('.site-chip').forEach(b => {
+        const on = (b.dataset.site || '') === panelSite[panelId];
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', on);
+    });
+    if (panelId === 'pendingLinks' && pendingCollapsed) togglePending();
+    if (panelId === 'errorLinks' && errorsCollapsed) toggleErrors();
+    applyPanelFilter(panelId);
 }
 
 function panelFilterWords(panelId) {
@@ -350,9 +394,15 @@ function applyPanelFilter(panelId) {
     const panel = document.getElementById(panelId);
     if (!panel) return;
     const words = panelFilterWords(panelId);
+    const site = panelSite[panelId] || '';
     const has = t => { t = (t || '').toLowerCase(); return words.every(w => t.includes(w)); };
     panel.querySelectorAll('.pending-group').forEach(g => {
         const rows = [...g.querySelectorAll('.pending-row')];
+        if (site && (g.dataset.site || '') !== site) {
+            g.classList.add('f-hide');
+            rows.forEach(r => r.classList.add('f-hide'));
+            return;
+        }
         if (!words.length) {
             g.classList.remove('f-hide');
             rows.forEach(r => r.classList.remove('f-hide'));
@@ -386,7 +436,7 @@ function refreshPanelCount(panelId) {
         + (extra ? flagged('.pending-flagged') : 0);
     const shown = visiblePanelRows(panel).length
         + (extra ? flagged('.pending-flagged:not(.f-hide)') : 0);
-    const filtering = panelFilterWords(panelId).length > 0;
+    const filtering = panelFiltering(panelId);
     const c = panel.querySelector('.pending-count');
     if (c) c.textContent = filtering ? `${shown} / ${total}` : total;
     const bulk = panel.querySelector('.pending-clear-all');
@@ -431,7 +481,7 @@ async function renderPendingLinks(fromPoll = false) {
     items.forEach(i => {
         if (!byId[i.post_id]) {
             byId[i.post_id] = { title: i.title, post_url: i.post_url, date: i.date, prefix: i.prefix,
-                                media_kinds: i.media_kinds || [], links: [] };
+                                media_kinds: i.media_kinds || [], site: i.site || '', links: [] };
             groups.push(byId[i.post_id]);
         }
         byId[i.post_id].links.push(i);
@@ -445,7 +495,7 @@ async function renderPendingLinks(fromPoll = false) {
         if (g.links.length === 1) return pendingSingleRow(g, g.links[0]);
         const rows = g.links.map(pendingChildRow).join('');
         const groupKeys = encodeURIComponent(JSON.stringify(g.links.map(l => l.key)));
-        return `<div class="pending-group" data-q="${pendingGroupQ(g)}">
+        return `<div class="pending-group" data-q="${pendingGroupQ(g)}" data-site="${escapeHtml(g.site)}">
             <div class="pending-post">
               <input type="checkbox" class="pending-check pending-check-all"
                      title="Mark all ${g.links.length} links in this post done"
@@ -468,6 +518,7 @@ async function renderPendingLinks(fromPoll = false) {
           <span>Links needing attention</span>
           <span class="pending-count">${items.length + linkless.length}</span>
           <span class="field-hint pending-hint">manual downloads &amp; failed grabs — check off when done (Ctrl+Z to undo)</span>
+          ${panelSiteChips('pendingLinks', items.concat(linkless))}
           ${panelSearchBox('pendingLinks')}
           <button class="btn-tiny pending-clear-all" onclick="event.stopPropagation(); resolveAllPending()"
                   title="Mark every link shown here done (Ctrl+Z to undo)">Resolve all</button>
@@ -522,7 +573,7 @@ function mediaBadges(kinds) {
 // A flagged post with no outstanding links of its own: header only, so the post
 // page stays reachable. There is nothing to check off, hence no checkbox.
 function pendingFlaggedRow(f) {
-    return `<div class="pending-group pending-flagged" data-q="${pendingGroupQ(f)}">
+    return `<div class="pending-group pending-flagged" data-q="${pendingGroupQ(f)}" data-site="${escapeHtml(f.site || '')}">
         <div class="pending-post">
           <a class="pending-posttitle" href="#" onclick="openLink('${encodeURIComponent(f.post_url)}');return false;"
              title="Open this post on pawchive.st">${escapeHtml(f.title || '(untitled)')}</a>
@@ -535,7 +586,7 @@ function pendingFlaggedRow(f) {
 }
 
 function pendingSingleRow(g, i) {
-    return `<div class="pending-group pending-single" data-q="${pendingGroupQ(g)}">
+    return `<div class="pending-group pending-single" data-q="${pendingGroupQ(g)}" data-site="${escapeHtml(g.site || '')}">
         <div class="pending-post">
           <a class="pending-posttitle" href="#" onclick="openLink('${encodeURIComponent(g.post_url)}');return false;"
              title="Open this post on pawchive.st">${escapeHtml(g.title || '(untitled)')}</a>
@@ -553,7 +604,7 @@ async function resolveAllPending() {
     const id = currentCreatorId;
     const panel = document.getElementById('pendingLinks');
     // With a filter on, only the links the user can see.
-    const keys = (panelFilterWords('pendingLinks').length && panel)
+    const keys = (panelFiltering('pendingLinks') && panel)
         ? visiblePanelRows(panel).map(r => r.dataset.key).filter(Boolean)
         : lastPendingKeys.slice();
     if (!keys.length) return;
@@ -653,7 +704,7 @@ async function renderErrorLinks() {
         const gid = i.post_id || i.entry;
         if (!byId[gid]) {
             byId[gid] = { page_url: i.page_url, prefix: i.prefix, link: i.link,
-                          pending: false, items: [] };
+                          site: i.site || '', pending: false, items: [] };
             groups.push(byId[gid]);
         }
         byId[gid].items.push(i);
@@ -694,7 +745,7 @@ async function renderErrorLinks() {
         const hint = g.pending
             ? '<span class="field-hint">not imported on pawchive yet — retries automatically on the next download</span>' : '';
         const q = escapeHtml([g.prefix, g.page_url, g.link, g.pending ? 'not imported' : ''].join(' '));
-        return `<div class="pending-group" data-q="${q}">
+        return `<div class="pending-group" data-q="${q}" data-site="${escapeHtml(g.site)}">
             <div class="pending-post">${checkAll}${head}${prefixBtn}${retryPostBtn}${hint}</div>
             <div class="pending-rows">${rows}</div>
           </div>`;
@@ -730,6 +781,7 @@ async function renderErrorLinks() {
           <span>Errors needing attention</span>
           <span class="pending-count">${shownCount}</span>
           <span class="field-hint pending-hint">${hint}</span>
+          ${panelSiteChips('errorLinks', items)}
           ${panelSearchBox('errorLinks')}
           ${sortBtn}
           ${yearCtl}
@@ -775,7 +827,7 @@ async function dismissAllErrors() {
     const id = currentCreatorId;
     const panel = document.getElementById('errorLinks');
     // With a filter on, only the errors the user can see.
-    const filtered = panelFilterWords('errorLinks').length && panel;
+    const filtered = panelFiltering('errorLinks') && panel;
     const shown = filtered ? visiblePanelRows(panel).map(r => r.dataset.entry).filter(Boolean) : null;
     if (filtered && !shown.length) return;
     const res = filtered
@@ -1378,11 +1430,17 @@ function onErrorYearChange(y) {
     renderErrorLinks();
 }
 
+// The errors the site chip leaves in view (all of them when no site is picked).
+function errorsForSite(list) {
+    const site = panelSite.errorLinks;
+    return site ? list.filter(i => (i.site || '') === site) : list;
+}
+
 // Re-check every recorded error from the year selected in the panel header.
 function retryErrorYear() {
     if (!errorsYearFilter) { showToast('Pick a year first', 'info'); return; }
     const y = errorsYearFilter;
-    const entries = lastErrorItems.filter(i => errorYear(i) === y).map(i => i.entry);
+    const entries = errorsForSite(lastErrorItems).filter(i => errorYear(i) === y).map(i => i.entry);
     retryErrors(entries, `${y} errors`);
 }
 
@@ -1397,8 +1455,9 @@ function toggleErrorsSort() {
 // all). Non-destructive — only renames exact original-name matches.
 function scanErrorFolder() {
     if (!requireCreator()) return;
+    const bySite = errorsForSite(lastErrorItems);
     const shown = errorsYearFilter
-        ? lastErrorItems.filter(i => errorYear(i) === errorsYearFilter) : lastErrorItems;
+        ? bySite.filter(i => errorYear(i) === errorsYearFilter) : bySite;
     const entries = shown.map(i => i.entry);
     if (!entries.length) { showToast('No errors to scan', 'info'); return; }
     const where = errorsYearFilter || 'all years';
@@ -1419,7 +1478,7 @@ function scanErrorFolder() {
 function dismissErrorYear() {
     if (!errorsYearFilter) { showToast('Pick a year first', 'info'); return; }
     const y = errorsYearFilter;
-    const entries = lastErrorItems.filter(i => errorYear(i) === y).map(i => i.entry);
+    const entries = errorsForSite(lastErrorItems).filter(i => errorYear(i) === y).map(i => i.entry);
     if (!entries.length) return;
     const id = currentCreatorId;
     pywebview.api.dismiss_creator_errors(id, entries).then(res => {

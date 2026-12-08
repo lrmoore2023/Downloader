@@ -266,3 +266,55 @@ def test_creator_years_include_site_folders(app, tmp_path):
                             "site_order": ["fanbox", "subscribestar"]})
     os.makedirs(os.path.join(dest, "Subscribestar", "Images", "1999"))
     assert 1999 in app.get_creator_years(res["id"])
+
+
+# ── attention panels: posts from different sites stay apart ─────────
+
+from backend.pawchive_links import PawchiveLinks, make_key  # noqa: E402
+
+
+def _post(service, pid, url):
+    return {"post_id": pid, "service": service, "title": f"{service} {pid}",
+            "url": f"https://pawchive.pw/{service}/user/u/post/{pid}", "dt": DT,
+            "content_html": "", "media": [],
+            "external_links": [{"url": url, "label": "", "host": "mega.nz", "kind": "manual"}]}
+
+
+def test_same_post_id_on_two_sites_does_not_overwrite(tmp_path):
+    m = PawchiveLinks(str(tmp_path / "_pawchive_links.json"))
+    m.upsert_post(_post("fanbox", "123", "https://mega.nz/a"))
+    m.upsert_post(_post("subscribestar", "123", "https://mega.nz/b"))
+    pend = {i["url"]: i for i in m.pending()}
+    assert set(pend) == {"https://mega.nz/a", "https://mega.nz/b"}
+    assert pend["https://mega.nz/a"]["service"] == "fanbox"
+    assert pend["https://mega.nz/b"]["service"] == "subscribestar"
+    # Re-running either site lands in the same slot (stable), and check-offs stick.
+    sub_key = pend["https://mega.nz/b"]["key"]
+    assert m.mark_resolved(sub_key)
+    m2 = PawchiveLinks(str(tmp_path / "_pawchive_links.json"))
+    m2.upsert_post(_post("subscribestar", "123", "https://mega.nz/b"))
+    m2.upsert_post(_post("fanbox", "123", "https://mega.nz/a"))
+    assert m2.is_resolved("123", "https://mega.nz/b", "subscribestar")
+    assert not m2.is_resolved("123", "https://mega.nz/a", "fanbox")
+    assert [i["url"] for i in m2.pending()] == ["https://mega.nz/a"]
+    # The first site keeps the bare key — existing manifests are unchanged.
+    assert make_key("123", "https://mega.nz/a") == pend["https://mega.nz/a"]["key"]
+
+
+def test_pending_links_tagged_with_site(app, tmp_path):
+    dest = str(tmp_path / "Furry" / "Artist")
+    res = app.save_creator({"destination": dest,
+                            "links": [{"url": FANBOX["url"]}, {"url": SUBSTAR["url"]}]})
+    m = PawchiveLinks(os.path.join(dest, "_pawchive_links.json"))
+    m.upsert_post(_post("fanbox", "1", "https://mega.nz/a"))
+    m.upsert_post(_post("subscribestar", "2", "https://mega.nz/b"))
+    items = app.list_pending_links(res["id"])["items"]
+    assert {(i["site"], i["site_label"]) for i in items} == \
+        {("fanbox", "Fanbox"), ("subscribestar", "Subscribestar")}
+
+
+def test_source_labels():
+    assert api.Api._source("pawchive", "subscribestar") == ("subscribestar", "Subscribestar")
+    assert api.Api._source("coomerfans", "onlyfans") == ("onlyfans", "OnlyFans")
+    assert api.Api._source("twitter") == ("twitter", "Twitter")
+    assert api.Api._source("simpcity") == ("simpcity", "SimpCity")

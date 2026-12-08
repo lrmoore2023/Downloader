@@ -1711,6 +1711,23 @@ class Api:
         return {"outstanding": len(items),
                 "failed": sum(1 for i in items if i.get("status") == "failed")}
 
+    _SOURCE_LABELS = {"twitter": "Twitter", "bluesky": "Bluesky", "simpcity": "SimpCity",
+                      "album": "Albums"}
+
+    @classmethod
+    def _source(cls, platform, service=None):
+        """(key, label) of the site an attention-panel item came from — the
+        pawchive/coomerfans service (Fanbox, Subscribestar, OnlyFans…), else the
+        platform — so the panels can show one site at a time."""
+        key = ((service if platform in ("pawchive", "coomerfans") else platform)
+               or platform or "").lower()
+        return key, cls._SOURCE_LABELS.get(key) or site_layout.folder_name(key)
+
+    @classmethod
+    def _tag_source(cls, item, platform, service=None):
+        item["site"], item["site_label"] = cls._source(platform, service)
+        return item
+
     def list_pending_links(self, creator_id):
         """Outstanding external links (manual downloads + failed auto-grabs) for a
         creator's pawchive/discord posts. reachable:false when the destination
@@ -1739,10 +1756,15 @@ class Api:
                 if not os.path.isfile(p):
                     continue
                 links = PawchiveLinks(p)
-                items.extend(i for i in links.pending()
+                # Which site each post came from (pawchive's manifest holds every
+                # pawchive service; discord's is its own), for the panel's site chips.
+                plat = "discord" if os.path.basename(p) == "_discord_links.json" else "pawchive"
+                items.extend(self._tag_source(i, plat, i.get("service"))
+                             for i in links.pending()
                              if not link_is_filtered(i.get("url", ""), filters))
                 if flag:
-                    flagged.extend(links.flagged())
+                    flagged.extend(self._tag_source(f, plat, f.get("service"))
+                                   for f in links.flagged())
             # Posts holding a video/archive that have no outstanding links of
             # their own would never appear via pending() — the panel renders
             # these as their own group so the post page link is still reachable.
@@ -1805,6 +1827,7 @@ class Api:
                         "state": st,
                         "link": link_label(link),
                     })
+                    self._tag_source(items[-1], link.get("platform"), link.get("service"))
             except Exception:
                 continue
             finally:

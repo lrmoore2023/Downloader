@@ -50,6 +50,11 @@ broken precisely because only `pytest` was run. `pytest` is also not in
   copies (`site_layout.roots` → `also_roots`) before downloading, so files the user
   moves between them, or a re-rank, never cause a re-download. Twitter/Bluesky/
   SimpCity/albums keep their fixed folders and are not ranked.
+  All pawchive services of a creator share one `_pawchive_links.json`, and post
+  ids are only unique per site: a post whose id another site's post already holds
+  is stored as `<service>:<id>` (`PawchiveLinks._slot`; the first keeps the bare
+  id, so old manifests are unchanged). The attention panels tag every item with
+  `site`/`site_label` and show per-site chips when more than one site is present.
 - **Bluesky** (Creator tab, link platform `bluesky`, fields `did`/`handle`):
   gallery-dl's `bluesky` extractor, laid out exactly like Twitter —
   `<dest>/Bluesky/<year>/` (videos) + `Bluesky/Images/<year>/`, named
