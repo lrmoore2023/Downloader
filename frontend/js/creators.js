@@ -49,8 +49,18 @@ function summarize(links) {
 
 // service slug -> short label used in chips / link labels
 function svcLabel(svc) {
-    return { onlyfans: 'OF', fansly: 'Fansly', patreon: 'Patreon', fanbox: 'Fanbox' }[svc]
+    return { onlyfans: 'OF', fansly: 'Fansly', patreon: 'Patreon', fanbox: 'Fanbox',
+             subscribestar: 'Subscribestar' }[svc]
         || (svc ? svc.charAt(0).toUpperCase() + svc.slice(1) : svc);
+}
+
+// summarize() keys with a fixed chip; any other key is a further pawchive
+// service (subscribestar, gumroad, …) and gets a chip of its own.
+const SUMMARY_FIXED = ['onlyfans', 'fansly', 'twitter', 'patreon', 'fanbox', 'derpibooru',
+                       'discord', 'simpcity', 'album', 'bluesky'];
+function extraServiceChips(s) {
+    return Object.keys(s).filter(k => !SUMMARY_FIXED.includes(k) && s[k])
+        .map(k => chipHtml(svcLabel(k), s[k]));
 }
 
 // ── Creator list / selection ───────────────────────────────────
@@ -1089,6 +1099,7 @@ function renderChips() {
     if (s.fansly) chips.push(chipHtml('Fansly', s.fansly));
     if (s.patreon) chips.push(chipHtml('Patreon', s.patreon));
     if (s.fanbox) chips.push(chipHtml('Fanbox', s.fanbox));
+    chips.push(...extraServiceChips(s));
     if (s.twitter) chips.push('<span class="chip chip-twitter">Twitter</span>');
     if (s.bluesky) chips.push(chipHtml('Bluesky', s.bluesky).replace('class="chip"', 'class="chip chip-bluesky"'));
     if (s.derpibooru) chips.push(chipHtml('Derpibooru', s.derpibooru));
@@ -1134,9 +1145,14 @@ function buildScopeControl() {
     if (s.onlyfans && s.fansly) opts.push(['coomerfans', 'All Coomerfans']);
     if (s.onlyfans) opts.push(['onlyfans', 'All OnlyFans']);
     if (s.fansly) opts.push(['fansly', 'All Fansly']);
-    if (s.patreon && s.fanbox) opts.push(['pawchive', 'All Pawchive']);
-    if (s.patreon) opts.push(['patreon', 'Patreon']);
-    if (s.fanbox) opts.push(['fanbox', 'Fanbox']);
+    // One button per pawchive service (Patreon, Fanbox, Subscribestar, …), plus
+    // "All Pawchive" when there is more than one.
+    const pwSvcs = [];
+    currentCreator.links.forEach(l => {
+        if (l.platform === 'pawchive' && l.service && !pwSvcs.includes(l.service)) pwSvcs.push(l.service);
+    });
+    if (pwSvcs.length > 1) opts.push(['pawchive', 'All Pawchive']);
+    pwSvcs.forEach(svc => opts.push([svc, svcLabel(svc)]));
     if (s.twitter) opts.push(['twitter', 'Twitter']);
     if (s.bluesky) opts.push(['bluesky', 'Bluesky']);
     if (s.derpibooru) opts.push(['derpibooru', 'Derpibooru']);

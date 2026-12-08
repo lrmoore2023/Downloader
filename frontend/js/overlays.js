@@ -599,11 +599,20 @@ async function connectPawchive() {
 
 let cfgEditingId = '';      // '' = creating a new creator
 let cfgLinksData = [];      // working copy of link records
+// Site ranking (see backend/site_layout.py). cfgSiteOrder holds every site key
+// seen while editing, in rank order; a key that first appears (a pasted link for
+// a new site) is appended — so it gets a folder of its own. cfgSiteShared = keys
+// below the top that still go to the main folders.
+let cfgSiteOrder = [];
+let cfgSiteShared = new Set();
 
 function openConfigure() {
     if (!currentCreator) { showToast('Select a creator first', 'error'); return; }
     cfgEditingId = currentCreator.id;
     cfgLinksData = currentCreator.links.map(l => ({ ...l }));
+    const sites = currentCreator.sites || [];
+    cfgSiteOrder = sites.map(s => s.key);
+    cfgSiteShared = new Set(sites.filter((s, i) => i > 0 && !s.folder).map(s => s.key));
     document.getElementById('configureTitle').textContent = 'Configure Creator';
     document.getElementById('cfgName').value = currentCreator.name || '';
     document.getElementById('cfgDest').value = currentCreator.destination || '';
@@ -620,6 +629,8 @@ function openConfigure() {
 function openNewCreator() {
     cfgEditingId = '';
     cfgLinksData = [];
+    cfgSiteOrder = [];
+    cfgSiteShared = new Set();
     document.getElementById('configureTitle').textContent = 'New Creator';
     document.getElementById('cfgName').value = '';
     document.getElementById('cfgDest').value = '';
@@ -721,6 +732,91 @@ const DISCORD_TAG_OPTS = [
 
 function cfgSetTag(index, value) {
     if (cfgLinksData[index]) cfgLinksData[index].tag = value;
+    renderCfgSites();   // a labelled channel counts as that site
+}
+
+// ── Site folders (ranking) — mirrors backend/site_layout.py ─────────
+
+const SITE_FOLDER_NAMES = { patreon: 'Patreon', fanbox: 'Fanbox', subscribestar: 'Subscribestar',
+    onlyfans: 'OnlyFans', fansly: 'Fansly', derpibooru: 'Derpibooru', discord: 'Discord' };
+const DISCORD_SITE_TAGS = ['patreon', 'fanbox', 'onlyfans', 'fansly'];
+
+function siteKey(link) {
+    if (link.platform === 'pawchive' || link.platform === 'coomerfans')
+        return (link.service || '').toLowerCase() || null;
+    if (link.platform === 'derpibooru') return 'derpibooru';
+    if (link.platform === 'discord') {
+        const tag = (link.tag || '').toLowerCase();
+        return DISCORD_SITE_TAGS.includes(tag) ? tag : 'discord';
+    }
+    return null;   // twitter / bluesky / simpcity / album keep their own folders
+}
+
+function siteFolderName(key) {
+    return SITE_FOLDER_NAMES[key] || (key ? key.charAt(0).toUpperCase() + key.slice(1) : '?');
+}
+
+// The present sites in rank order (also appends newly-seen ones to cfgSiteOrder).
+function cfgRankedSites() {
+    const present = [];
+    cfgLinksData.forEach(l => { const k = siteKey(l); if (k && !present.includes(k)) present.push(k); });
+    present.forEach(k => { if (!cfgSiteOrder.includes(k)) cfgSiteOrder.push(k); });
+    return cfgSiteOrder.filter(k => present.includes(k));
+}
+
+function renderCfgSites() {
+    const wrap = document.getElementById('cfgSitesWrap');
+    const el = document.getElementById('cfgSites');
+    const ranked = cfgRankedSites();
+    wrap.hidden = ranked.length < 2;
+    if (ranked.length < 2) { el.innerHTML = ''; return; }
+    el.innerHTML = ranked.map((k, i) => {
+        const name = siteFolderName(k);
+        const n = cfgLinksData.filter(l => siteKey(l) === k).length;
+        const own = i > 0 && !cfgSiteShared.has(k);
+        const where = own
+            ? `${name}\\&lt;year&gt; · ${name}\\Images\\&lt;year&gt;`
+            : '&lt;year&gt; · Images\\&lt;year&gt;';
+        const control = i === 0
+            ? '<span class="link-tag" title="The top site always fills the main year folders">Main folders</span>'
+            : `<label class="link-tag" title="Where this site's new downloads go">
+                 <span>Files go to</span>
+                 <select onchange="cfgSetSiteShared('${k}', this.value === 'main')">
+                   <option value="own"${own ? ' selected' : ''}>${escapeHtml(name)} folder</option>
+                   <option value="main"${own ? '' : ' selected'}>Main folders</option>
+                 </select>
+               </label>`;
+        return `<div class="link-row">
+            <span class="pmv-ed-rank" title="Rank">${i + 1}</span>
+            <span class="link-badge badge-pawchive">${escapeHtml(name)}</span>
+            <div class="link-meta">
+                <span class="link-name">${escapeHtml(name)}${n > 1 ? ` <span class="chip-count">×${n}</span>` : ''}</span>
+                <span class="link-url">${where}</span>
+            </div>
+            ${control}
+            <span class="pmv-ed-move">
+                <button class="btn-tiny" onclick="cfgMoveSite('${k}', -1)" ${i === 0 ? 'disabled' : ''} title="Rank higher">▲</button>
+                <button class="btn-tiny" onclick="cfgMoveSite('${k}', 1)" ${i === ranked.length - 1 ? 'disabled' : ''} title="Rank lower">▼</button>
+            </span>
+        </div>`;
+    }).join('');
+}
+
+function cfgMoveSite(key, delta) {
+    const ranked = cfgRankedSites();
+    const i = ranked.indexOf(key), j = i + delta;
+    if (i < 0 || j < 0 || j >= ranked.length) return;
+    [ranked[i], ranked[j]] = [ranked[j], ranked[i]];
+    // A site moved to the top owns the main folders; the one it displaced gets
+    // a folder of its own unless set otherwise.
+    cfgSiteShared.delete(ranked[0]);
+    cfgSiteOrder = ranked.concat(cfgSiteOrder.filter(k => !ranked.includes(k)));
+    renderCfgSites();
+}
+
+function cfgSetSiteShared(key, shared) {
+    if (shared) cfgSiteShared.add(key); else cfgSiteShared.delete(key);
+    renderCfgSites();
 }
 
 function platformLabel(link) {
@@ -731,7 +827,8 @@ function platformLabel(link) {
     if (link.platform === 'discord') return { badge: 'Discord', cls: 'badge-discord', name: link.name || link.channel_id || '?' };
     if (link.platform === 'simpcity') return { badge: 'SimpCity', cls: 'badge-simpcity', name: link.name || ('thread ' + (link.thread_id || '?')) };
     if (link.platform === 'album') return { badge: albumSiteLabel(link.site), cls: 'badge-album', name: link.name || link.album_id || '?' };
-    const svc = { onlyfans: 'OF', fansly: 'Fansly', patreon: 'Patreon', fanbox: 'Fanbox' }[link.service]
+    const svc = { onlyfans: 'OF', fansly: 'Fansly', patreon: 'Patreon', fanbox: 'Fanbox',
+                  subscribestar: 'Subscribestar' }[link.service]
         || (link.service || '?');
     const cls = link.platform === 'pawchive' ? 'badge-pawchive' : '';
     return { badge: svc, cls, name: link.name || link.user_id || '?' };
@@ -749,6 +846,7 @@ function cfgDestForResolve() {
 }
 
 function renderCfgLinks() {
+    renderCfgSites();
     const el = document.getElementById('cfgLinks');
     if (!cfgLinksData.length) {
         el.innerHTML = '<div class="links-empty">No links yet. Paste a URL below to add one.</div>';
@@ -899,6 +997,9 @@ async function cfgSave() {
         fetch: fetchPrefs,
         extract_into_folders: document.getElementById('cfgExtractInto').checked,
         links: cfgLinksData.map(l => ({ url: l.url, tag: l.tag || '' })),
+        // Site ranking: the top site owns the main year folders (backend cleans it).
+        site_order: cfgRankedSites(),
+        site_shared: cfgRankedSites().slice(1).filter(k => cfgSiteShared.has(k)),
         // Saved Fetch Latest range (blank sides = open/all). Backend cleans + orders it.
         latest_range: { start: rangeStart || null, end: rangeEnd || null },
     };
