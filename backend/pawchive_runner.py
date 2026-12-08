@@ -298,6 +298,7 @@ class PawchiveRunner:
         self._errors = None       # FailureStore (persistent per-link failure record)
         self._session = None
         self._destination = None
+        self._roots = []          # every root an existing file may be in (see run)
         self._write_root = None   # where NEW files are written (== _destination, or
                                   # <dest>/_latest in 'latest' mode); existence/skip
                                   # checks still consult _destination (the real library)
@@ -402,7 +403,13 @@ class PawchiveRunner:
             on_progress, on_complete, on_error, cookies_path=None, year=None,
             errors_path=None, error_entries=None, user_agent=None,
             year_range=None, include_images=True, include_videos=True,
-            collect_links=True):
+            collect_links=True, latest_root=None, also_roots=()):
+        """`destination` is the library root this link's files belong in — the
+        creator folder, or a site subfolder of it (see backend.site_layout).
+        `latest_root` overrides where 'latest' stages new files (default
+        <destination>/_latest); `also_roots` are other roots an already-downloaded
+        file may sit in (the main folders, the site folder, their _latest copies),
+        consulted before anything is fetched."""
         self.downloaded_count = self.skipped_count = self.error_count = 0
         # Per-creator what-to-fetch switches. 'videos' covers every non-image
         # media kind (video + archive packs). Direct external links are FILE
@@ -449,10 +456,12 @@ class PawchiveRunner:
         # sorted before landing in the real year folders. Existence/skip checks below
         # still look at _destination, so items already filed in the library aren't
         # re-staged; the archive marks staged posts 'seen' so they aren't re-fetched.
-        self._write_root = (os.path.join(destination, LATEST_DIRNAME)
-                            if mode == "latest" else destination)
+        self._set_roots(destination, mode, latest_root, also_roots)
         if self._write_root != self._destination and self._grab_direct:
-            self._info(f"Fetch Latest: new files staged in {LATEST_DIRNAME}\\ — "
+            staged = (os.path.join(LATEST_DIRNAME, os.path.basename(os.path.normpath(latest_root)))
+                      if latest_root and os.path.basename(os.path.normpath(latest_root)) != LATEST_DIRNAME
+                      else LATEST_DIRNAME)
+            self._info(f"Fetch Latest: new files staged in {staged}\\ — "
                        "move them into your year folders when ready.")
         if not self._grab_direct:
             self._info("Track-only creator: no files will be downloaded — "
@@ -1010,17 +1019,31 @@ class PawchiveRunner:
             self._bump("error")
             self._error(f"job failed ({job.get('url')}): {e}")
 
+    def _set_roots(self, destination, mode, latest_root=None, also_roots=()):
+        """Set the library, write and lookup roots for a run (see run())."""
+        self._destination = destination
+        # A site subfolder stages under the creator's one _latest/ (_latest/
+        # Subscribestar/…), mirroring the library, so the caller passes it.
+        self._write_root = ((latest_root or os.path.join(destination, LATEST_DIRNAME))
+                            if mode == "latest" else destination)
+        # Every root a file may already be in: where it is written, the library,
+        # then the caller's extras (deduped, cheapest hit first).
+        self._roots = []
+        for r in (self._write_root, self._destination, *(also_roots or ())):
+            if r and os.path.normcase(r) not in map(os.path.normcase, self._roots):
+                self._roots.append(r)
+
     def _find_on_disk(self, kind, dt, filename):
         """Path of an already-downloaded file, or None. Checks the staging root AND
         the real library (they're the same path outside 'latest' mode): a file we
         just staged into _latest, one the user has since moved into the library, or
         one from a prior non-staged run all count as present — so it is neither
-        re-downloaded nor duplicated."""
-        seen = set()
-        for root in (self._write_root, self._destination):
-            if not root or root in seen:
+        re-downloaded nor duplicated. A site with its own subfolder also checks
+        the main folders (and vice versa), so files moved between them by hand
+        still count."""
+        for root in self._roots or (self._write_root, self._destination):
+            if not root:
                 continue
-            seen.add(root)
             p = target_path(root, kind, dt, filename)
             if os.path.isfile(p):
                 return p
@@ -1760,7 +1783,8 @@ class PawchiveRunner:
         or the library (a file the user moved out of _latest still counts). A file
         is found in the _extracted/ review folder or in the year folders alike, so
         dragging it from one into the other (or switching modes) still counts."""
-        roots = [r for r in dict.fromkeys((self._write_root, self._destination)) if r]
+        roots = self._roots or [r for r in dict.fromkeys(
+            (self._write_root, self._destination)) if r]
 
         def forms(rel):
             review, rest = self._split_review(rel)

@@ -138,6 +138,7 @@ class DerpibooruRunner:
         self._archive = None
         self._session = None
         self._destination = None
+        self._also_roots = []
         self._query = None
         self._api_key = None
         self._filter_id = EVERYTHING_FILTER
@@ -156,7 +157,7 @@ class DerpibooruRunner:
 
     def run(self, creator_url, destination, mode, archive_path,
             on_progress, on_complete, on_error,
-            api_key=None, filter_id=None, year=None):
+            api_key=None, filter_id=None, year=None, also_roots=()):
         self.downloaded_count = self.skipped_count = self.error_count = 0
         self._cancel_event.clear()
         self._claimed.clear()
@@ -164,6 +165,7 @@ class DerpibooruRunner:
         self._running = True
         self._on_progress = on_progress
         self._destination = destination
+        self._also_roots = [r for r in (also_roots or ()) if r]
         self._mode = mode
         self._api_key = api_key or None
         self._filter_id = str(filter_id or EVERYTHING_FILTER)
@@ -365,7 +367,7 @@ class DerpibooruRunner:
         recorded = self._archive.get_filename(entry) if self._archive else None
         if recorded:
             prev = target_path(self._destination, job["media_kind"], job["dt"], recorded)
-            if os.path.isfile(prev):
+            if self._on_disk(job["media_kind"], job["dt"], recorded):
                 self._bump("skip")   # already downloaded — never re-fetch
                 return
             # In the archive but gone from disk -> re-fetch to the same name.
@@ -377,7 +379,8 @@ class DerpibooruRunner:
         natural = build_filename(job["dt"], job["image_id"], job["ext"])
         natural_path = target_path(self._destination, job["media_kind"], job["dt"], natural)
         with self._fname_lock:
-            if natural_path not in self._claimed and os.path.isfile(natural_path):
+            if natural_path not in self._claimed and self._on_disk(
+                    job["media_kind"], job["dt"], natural):
                 self._claimed.add(natural_path)
                 self._bump("skip")
                 self._record(entry, job, natural, job["media_kind"])
@@ -386,6 +389,17 @@ class DerpibooruRunner:
                                                 job["image_id"], job["ext"])
         self._download_stream(job["url"], dest_path, entry, job, filename,
                               job["media_kind"] == "video")
+
+    def _on_disk(self, kind, dt, filename):
+        """Path of `filename` if it is already on disk — in this run's root or in
+        any other root this site's files may be in (the creator's main folders /
+        the site's own subfolder, see backend.site_layout) — else None."""
+        for root in (self._destination, *self._also_roots):
+            if root:
+                p = target_path(root, kind, dt, filename)
+                if os.path.isfile(p):
+                    return p
+        return None
 
     def _assign_path(self, dt, media_kind, image_id, ext):
         """Collision-free '<date> - Derpibooru - <id>.<ext>' path; '_n' before the
@@ -557,8 +571,7 @@ class DerpibooruRunner:
         fn = self._archive.get_filename(job["entry"]) if self._archive else None
         if not fn:
             return False
-        return os.path.isfile(target_path(self._destination, job["media_kind"],
-                                          job["dt"], fn))
+        return self._on_disk(job["media_kind"], job["dt"], fn) is not None
 
     # ── helpers ──────────────────────────────────────────────
     def _record(self, entry, job, filename, media_kind, expected_size=None):

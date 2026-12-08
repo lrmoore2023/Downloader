@@ -36,6 +36,20 @@ broken precisely because only `pytest` was run. `pytest` is also not in
   (pawchive, coomerfans, twitter, derpibooru, discord), plus the Albums tab
   (`album_runner`, `gofile_downloader`, `cyberdrop_dl_runner`, `filester_*`).
 - `backend/rate_limit.py` — `AdaptiveThrottle`, the shared AIMD request pacer.
+- **Site folders** (`backend/site_layout.py`, Configure ▸ Site folders): a creator
+  ranks its *library sites* — pawchive services (Patreon/Fanbox/Subscribestar/…),
+  coomerfans services, Derpibooru, Discord (a channel labelled e.g. Patreon counts
+  as Patreon); one site per service, however many accounts. The top site owns
+  `<dest>/<year>/` + `Images/<year>/`; each lower site writes the same layout in
+  `<dest>/<Site>/` (Fetch Latest: `<dest>/_latest/<Site>/`), unless set to "Main
+  folders" (`site_shared`). Stored as `site_order` / `site_shared` on the creator;
+  a creator **without** `site_order` (everyone saved before this existed) keeps
+  every site in the main folders — many mix OnlyFans + Fansly there on purpose.
+  Once ranked, a site missing from `site_order` (added later) gets its own folder.
+  Every engine also checks the main folders, the site folder and both `_latest`
+  copies (`site_layout.roots` → `also_roots`) before downloading, so files the user
+  moves between them, or a re-rank, never cause a re-download. Twitter/Bluesky/
+  SimpCity/albums keep their fixed folders and are not ranked.
 - **Bluesky** (Creator tab, link platform `bluesky`, fields `did`/`handle`):
   gallery-dl's `bluesky` extractor, laid out exactly like Twitter —
   `<dest>/Bluesky/<year>/` (videos) + `Bluesky/Images/<year>/`, named

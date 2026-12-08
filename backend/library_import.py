@@ -32,6 +32,7 @@ import re
 import sqlite3
 import time
 
+from backend import site_layout
 from backend.coomerfans_scraper import BASE
 from backend.pawchive_scraper import (
     creator_url as pw_creator_url, fetch_profile as pw_fetch_profile,
@@ -168,6 +169,15 @@ def _folder_tw_tweetids(folder):
     return ids
 
 
+def _creator_folder(folder, service):
+    """A match inside a site subfolder (<creator>/Subscribestar/, see
+    backend.site_layout) belongs to the creator folder above it."""
+    name = os.path.basename(os.path.normpath(folder or ""))
+    if folder and name.lower() == site_layout.folder_name(service).lower():
+        return os.path.dirname(os.path.normpath(folder))
+    return folder
+
+
 # ── archive DB readers ──────────────────────────────────────────────
 
 def _list_dbs(archive_dir):
@@ -292,6 +302,7 @@ def scan_library(roots, archive_dir, session, known_cf=None,
             continue
         wanted = _db_filenames(db)
         folder = next((f for f in folders if wanted & folder_cf(f)), None) if wanted else None
+        folder = _creator_folder(folder, svc)
         if not folder:
             unmatched.append(base)
             log(f"  ⚠ no folder match for {base}")
@@ -325,6 +336,7 @@ def scan_library(roots, archive_dir, session, known_cf=None,
             continue
         wanted = _db_filenames(db)
         folder = next((f for f in folders if wanted & folder_cf(f)), None) if wanted else None
+        folder = _creator_folder(folder, svc)
         if not folder:
             unmatched.append(base)
             log(f"  ⚠ no folder match for {base}")

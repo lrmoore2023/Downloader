@@ -97,7 +97,7 @@ MAX_OFFSET = 5_000_000   # safety cap on pagination
 ARCHIVE_EXTS = {"zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "zst"}
 
 # service slug -> display code used in filenames (Title case; default = svc.title())
-SITE_CODES = {"patreon": "Patreon", "fanbox": "Fanbox"}
+SITE_CODES = {"patreon": "Patreon", "fanbox": "Fanbox", "subscribestar": "Subscribestar"}
 
 # External-link classification.
 #   direct    -> a single file we can fetch and verify completely (auto-grab)

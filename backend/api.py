@@ -44,6 +44,7 @@ from backend.creator_runner import (
     simpcity_archive_path, bluesky_archive_path, LINK_COLLECTING,
 )
 from backend import bluesky as bsky
+from backend import site_layout
 from backend import album_track_runner as album_track
 from backend import simpcity_scraper as simpcity
 from backend.download_errors import open_readonly as open_errors_store
@@ -1441,6 +1442,9 @@ class Api:
             "links": c.get("links", []),
             # Saved 'Fetch Latest' year range (pawchive/coomerfans), or None = all years.
             "latest_range": c.get("latest_range") or None,
+            # Ranked library sites [{key, label, folder}] — folder '' = the main
+            # year folders, else its own subfolder (see backend.site_layout).
+            "sites": site_layout.resolve(c),
         }
 
     @staticmethod
@@ -1967,6 +1971,10 @@ class Api:
             store = open_errors_store(errors_db_path(apath))
             if store is None:
                 continue
+            # The site's own folder first, then everywhere else its files may be
+            # (main folders, the other site folder, _latest) — site_layout.roots.
+            library, _latest, lookup = site_layout.roots(dest, c, link)
+            site_roots = [library] + lookup
             archive = None
             try:
                 archive = CfArchive(apath)
@@ -1980,10 +1988,10 @@ class Api:
                     kind = f.get("media_kind") or "image"
                     year = fn[:4] if fn[:4].isdigit() else "unknown"
                     # Mirror target_path's layout: images → Images/<year>/, else <year>/.
-                    folder = (os.path.join(dest, "Images", year) if kind == "image"
-                              else os.path.join(dest, year))
-                    target = os.path.join(folder, fn)
-                    if os.path.isfile(target):
+                    def year_folder(root):
+                        return (os.path.join(root, "Images", year) if kind == "image"
+                                else os.path.join(root, year))
+                    if any(os.path.isfile(os.path.join(year_folder(r), fn)) for r in site_roots):
                         self._adopt_error_file(archive, store, entry, f, fn, kind, year)
                         already += 1
                         continue
@@ -1998,18 +2006,24 @@ class Api:
                     m = self._PREFIX_RE.match(fn)
                     if m:
                         cands.append(fn[len(m.group(1)):])
+                    # Renamed in place, in whichever year folder it was dropped.
                     moved = False
-                    for name in cands:
-                        if not name:
-                            continue
-                        src = os.path.join(folder, name)
-                        if os.path.isfile(src) and os.path.abspath(src) != os.path.abspath(target):
-                            try:
-                                os.rename(src, target)
-                                moved = True
-                                break
-                            except OSError:
-                                pass
+                    for root in site_roots:
+                        folder = year_folder(root)
+                        target = os.path.join(folder, fn)
+                        for name in cands:
+                            if not name:
+                                continue
+                            src = os.path.join(folder, name)
+                            if os.path.isfile(src) and os.path.abspath(src) != os.path.abspath(target):
+                                try:
+                                    os.rename(src, target)
+                                    moved = True
+                                    break
+                                except OSError:
+                                    pass
+                        if moved:
+                            break
                     if moved:
                         self._adopt_error_file(archive, store, entry, f, fn, kind, year)
                         renamed += 1
@@ -2576,6 +2590,21 @@ class Api:
                 creator["latest_range"] if "latest_range" in creator
                 else existing.get("latest_range")),
         }
+        # Site ranking: which site owns the main year folders and which get a
+        # subfolder of their own (backend.site_layout). The Configure overlay
+        # always sends it; other callers carry the stored ranking forward. A
+        # creator that never had one keeps none — all its sites share the main
+        # folders, as they always did.
+        if "site_order" in creator:
+            ranking = site_layout.clean(creator.get("site_order"),
+                                        creator.get("site_shared"), links)
+        elif not site_layout.is_legacy(existing):
+            ranking = site_layout.clean(existing.get("site_order"),
+                                        existing.get("site_shared"), links)
+        else:
+            ranking = None
+        if ranking is not None:
+            creators[new_id]["site_order"], creators[new_id]["site_shared"] = ranking
         # A changed manifest home (folder added, removed, or renamed) moves the
         # links manifests along so resolved checkmarks survive.
         if prior is not None:
@@ -2785,6 +2814,8 @@ class Api:
         years = self._years_in(dest, "Images")                       # coomerfans/pawchive/derpibooru
         years |= self._years_in(os.path.join(dest, "Twitter"), "Images")  # twitter
         years |= self._years_in(os.path.join(dest, "Bluesky"), "Images")  # bluesky
+        for sub in site_layout.site_folders(c):                         # ranked-site subfolders
+            years |= self._years_in(sub, "Images")
         current = datetime.now(timezone.utc).year
         years |= set(range(self._EARLIEST_SELECTABLE_YEAR, current + 1))
         return sorted(years, reverse=True)
@@ -2822,7 +2853,8 @@ class Api:
                     "error": "Tracked creator — no local media"}
         self._media.start()
         self._configure_media(state)
-        res = scan_creator_media(c.get("destination", ""))
+        res = scan_creator_media(c.get("destination", ""),
+                                 site_dirs=site_layout.site_folders(c))
         res["name"] = c.get("name") or self._basename(c.get("destination", ""))
         res["destination"] = c.get("destination", "")
         return res

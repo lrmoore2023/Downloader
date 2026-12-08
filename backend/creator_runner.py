@@ -11,6 +11,13 @@ per-platform engines one link at a time:
     twitter    -> GalleryDlRunner    (writes <dest>/Twitter/<year>/ + .../Images/<year>/)
     bluesky    -> GalleryDlRunner    (writes <dest>/Bluesky/<year>/ + .../Images/<year>/)
 
+The "library sites" (pawchive and coomerfans services, derpibooru, discord) are
+ranked per creator (backend.site_layout): the top site owns <dest>/<year>/ +
+<dest>/Images/<year>/, a lower-ranked one writes the same layout inside
+<dest>/<Site>/ (Fetch Latest: <dest>/_latest/<Site>/), unless the creator puts it
+in the main folders too. Every engine also looks in the other places a site's
+files may be, so moving files between them never re-downloads.
+
 Links run sequentially (not concurrently) so the single output log reads
 cleanly and we don't hammer a site from two angles at once; within one
 coomerfans link the runner still uses its own thread pool. Every progress event
@@ -42,6 +49,7 @@ from backend.config_builder import (
     build_bluesky_config,
 )
 from backend import bluesky as bsky
+from backend import site_layout
 from backend.file_scanner import scan_destination
 from backend.archive_sync import (
     sync_archive, sync_archive_for_year, reorganize_twitter_media,
@@ -121,7 +129,9 @@ def filter_links(links, scope):
     if scope and scope.startswith("link:"):
         target = scope[len("link:"):]
         return [l for l in links if (l.get("url") or "") == target]
-    return []
+    # Any other pawchive service (subscribestar, gumroad, …) by its slug.
+    return [l for l in links
+            if l.get("platform") == "pawchive" and scope and l.get("service") == scope]
 
 
 def link_label(link):
@@ -403,6 +413,19 @@ class CreatorRunner:
             self._running = False
 
     # ── per-platform runs ────────────────────────────────────────
+    def _site_roots(self, creator, link, prog):
+        """(library, latest, lookup) for a library-site link — see
+        site_layout.roots. A site ranked below the creator's top site gets its
+        own <dest>/<Site>/ folder; say so once in the log."""
+        dest = creator["destination"]
+        library, latest, lookup = site_layout.roots(dest, creator, link)
+        folder = site_layout.folder_for(creator, link)
+        if folder:
+            prog({"type": "info",
+                  "message": f"site folder: {folder}\\ (the main year folders belong "
+                             f"to this creator's top-ranked site)"})
+        return library, latest, lookup
+
     def _run_coomerfans(self, link, creator, mode, year, archive_dir, on_progress, on_error):
         # Coomerfans has no targeted error-recovery path (its signed URLs must be
         # re-parsed from the post anyway), so "Redownload Errors" is a full run: it
@@ -415,6 +438,7 @@ class CreatorRunner:
         errors_path = errors_db_path(archive_path)
         prog = self._prefix(link, on_progress)
         err = self._prefix(link, on_error)
+        library, _latest, lookup = self._site_roots(creator, link, prog)
 
         # Respect the curation workflow: 'latest' is a top-up over a prior
         # download. With no archive yet there's nothing to top up, and treating
@@ -429,7 +453,8 @@ class CreatorRunner:
         stats = {}
         runner.run(
             creator_url=link["url"],
-            destination=destination,
+            destination=library,
+            also_roots=lookup,
             mode=mode,
             archive_path=archive_path,
             on_progress=prog,
@@ -471,13 +496,20 @@ class CreatorRunner:
         # The crawl (API) is sequential and self-paced by the runner's adaptive
         # API throttle, so `workers` only sets file-download concurrency against the
         # DDoS-Guarded CDN — use the pawchive-specific (lower) knob when set.
+        # A track-only creator writes nothing, so it has no site folders.
+        if creator["destination"]:
+            library, latest, lookup = self._site_roots(creator, link, prog)
+        else:
+            library, latest, lookup = destination, None, []
         runner = PawchiveRunner(workers=self.pawchive_workers or self.workers,
                                 extract_into_library=extract_into_folders(creator))
         self._current = runner
         stats = {}
         runner.run(
             creator_url=link["url"],
-            destination=destination,
+            destination=library,
+            latest_root=latest,
+            also_roots=lookup,
             mode=mode,
             archive_path=archive_path,
             links_path=self._manifest_path(links_path, mode),
@@ -498,7 +530,8 @@ class CreatorRunner:
 
     def _run_derpibooru(self, link, creator, mode, year, archive_dir, on_progress, on_error):
         # derpibooru shares the coomerfans root layout (<dest>/<year>/ +
-        # <dest>/Images/<year>/); no site subfolder. It has no failure store, so
+        # <dest>/Images/<year>/, or <dest>/Derpibooru/… when ranked below the
+        # creator's top site — see site_layout). It has no failure store, so
         # "Redownload Errors" is just a full re-scan that re-fetches anything missing.
         if mode == "errors":
             mode = "full"
@@ -514,12 +547,14 @@ class CreatorRunner:
                   "message": "no prior download — skipping latest (run Download Everything first)"})
             return
 
+        library, _latest, lookup = self._site_roots(creator, link, prog)
         runner = DerpibooruRunner(workers=self.workers)
         self._current = runner
         stats = {}
         runner.run(
             creator_url=link["url"],
-            destination=destination,
+            destination=library,
+            also_roots=lookup,
             mode=mode,
             archive_path=archive_path,
             on_progress=prog,
@@ -533,7 +568,8 @@ class CreatorRunner:
 
     def _run_discord(self, link, creator, mode, year, archive_dir, on_progress, on_error):
         # Discord shares the coomerfans root layout (<dest>/<year>/ +
-        # <dest>/Images/<year>/); no site subfolder. It has no targeted
+        # <dest>/Images/<year>/, or a site subfolder — see site_layout; a channel
+        # labelled e.g. Patreon goes wherever Patreon goes). It has no targeted
         # error-recovery path (a failed signed CDN URL must be re-fetched from the
         # message anyway), so "Redownload Errors" is a full re-crawl: it re-fetches
         # fresh URLs and retries anything missing, re-recording what still fails.
@@ -555,12 +591,14 @@ class CreatorRunner:
                   "message": "no prior download — skipping latest (run Download Everything first)"})
             return
 
+        library, _latest, lookup = self._site_roots(creator, link, prog)
         runner = DiscordRunner(workers=self.workers)
         self._current = runner
         stats = {}
         runner.run(
             creator_url=link["url"],
-            destination=destination,
+            destination=library,
+            also_roots=lookup,
             mode=mode,
             archive_path=archive_path,
             on_progress=prog,

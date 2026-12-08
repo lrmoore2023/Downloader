@@ -70,8 +70,11 @@ def _collect(items, base, twitter):
             })
 
 
-def scan_creator_media(destination):
-    """Return {"reachable": bool, "items": [...]}, newest first."""
+def scan_creator_media(destination, site_dirs=()):
+    """Return {"reachable": bool, "items": [...]}, newest first.
+
+    `site_dirs` are a creator's site subfolders (<dest>/Subscribestar/ …, see
+    backend.site_layout), each laid out like the root: <year>/ + Images/<year>/."""
     dest = (destination or "").strip()
     if not dest:
         return {"reachable": False, "items": []}
@@ -86,6 +89,10 @@ def scan_creator_media(destination):
     tw = os.path.join(dest, "Twitter")
     _collect(items, tw, twitter=True)                                 # twitter videos
     _collect(items, os.path.join(tw, "Images"), twitter=True)         # twitter images
+    for sd in site_dirs or ():
+        if os.path.normcase(sd) != os.path.normcase(tw):
+            _collect(items, sd, twitter=False)                        # site subfolder
+            _collect(items, os.path.join(sd, "Images"), twitter=False)
 
     items.sort(key=lambda it: (it["date"], it["filename"]), reverse=True)
     return {"reachable": True, "items": items}

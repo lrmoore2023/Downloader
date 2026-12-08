@@ -150,6 +150,7 @@ class CoomerfansRunner:
         self._dead_shards = set()   # CDN shards that refused to connect this run
         self._shard_lock = threading.Lock()
         self._destination = None
+        self._also_roots = []
         self._service = None
         self._user_id = None
         self._mode = "full"
@@ -218,7 +219,7 @@ class CoomerfansRunner:
     def run(self, creator_url, destination, mode, archive_path,
             on_progress, on_complete, on_error, cookies_path=None, year=None,
             errors_path=None, year_range=None, include_images=True,
-            include_videos=True):
+            include_videos=True, also_roots=()):
         self.downloaded_count = self.skipped_count = self.error_count = 0
         self._cancel_event.clear()
         self._skip_ids = set()
@@ -230,6 +231,7 @@ class CoomerfansRunner:
         self._running = True
         self._on_progress = on_progress
         self._destination = destination
+        self._also_roots = [r for r in (also_roots or ()) if r]
         self._mode = mode
         # Inclusive (lo, hi) year bounds, or None for "all years". Single-year
         # 'Download Year' collapses to (y, y); 'Fetch Latest' may carry a saved/one-off
@@ -540,7 +542,7 @@ class CoomerfansRunner:
         recorded = self._archive.get_filename(entry) if self._archive else None
         if recorded:
             prev_path = target_path(self._destination, job["kind"], job["dt"], recorded)
-            if os.path.isfile(prev_path):
+            if self._on_disk(job["kind"], job["dt"], recorded):
                 self._bump("skip")          # already downloaded -> never re-fetch
                 return
             # In the archive but missing on disk -> re-fetch to the same name.
@@ -554,13 +556,25 @@ class CoomerfansRunner:
                                  job["index"], job["ext"])
         natural_path = target_path(self._destination, job["kind"], job["dt"], natural)
         with self._fname_lock:
-            if natural_path not in self._claimed and os.path.isfile(natural_path):
+            if natural_path not in self._claimed and self._on_disk(
+                    job["kind"], job["dt"], natural):
                 self._claimed.add(natural_path)
                 self._bump("skip")
                 self._record(entry, job, natural)
                 return
         dest_path, filename = self._assign_path(job, entry)
         self._download_stream(job, dest_path, entry, filename)
+
+    def _on_disk(self, kind, dt, filename):
+        """Path of `filename` if it is already on disk — in this run's root or in
+        any other root this site's files may be in (the creator's main folders /
+        the site's own subfolder, see backend.site_layout) — else None."""
+        for root in (self._destination, *self._also_roots):
+            if root:
+                p = target_path(root, kind, dt, filename)
+                if os.path.isfile(p):
+                    return p
+        return None
 
     def _assign_path(self, job, entry):
         """Pick a collision-free destination path. (post_id+index is unique per
@@ -1034,10 +1048,8 @@ class CoomerfansRunner:
         for job in jobs:
             entry = entry_key(job["post_id"], job["index"])
             fn = (self._archive.get_filename(entry) if self._archive else None)
-            if fn:
-                path = target_path(self._destination, job["kind"], job["dt"], fn)
-                if os.path.isfile(path):
-                    continue
+            if fn and self._on_disk(job["kind"], job["dt"], fn):
+                continue
             missing.append(job)
 
         total = len(jobs)
@@ -1061,7 +1073,7 @@ class CoomerfansRunner:
         fn = (self._archive.get_filename(entry) if self._archive else None)
         if not fn:
             return False
-        return os.path.isfile(target_path(self._destination, job["kind"], job["dt"], fn))
+        return self._on_disk(job["kind"], job["dt"], fn) is not None
 
     # ── helpers ──────────────────────────────────────────────
     def _record(self, entry, job, filename, expected_size=None):
