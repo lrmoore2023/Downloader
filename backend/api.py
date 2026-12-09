@@ -45,6 +45,7 @@ from backend.creator_runner import (
 )
 from backend import bluesky as bsky
 from backend import site_layout
+from backend import creator_move
 from backend import album_track_runner as album_track
 from backend import simpcity_scraper as simpcity
 from backend.download_errors import open_readonly as open_errors_store
@@ -2659,6 +2660,189 @@ class Api:
         state["creators"] = creators
         self.save_state(state)
         return {"ok": True, "deleted_archives": deleted}
+
+    # ── Move creators to another folder ─────────────────────────────
+
+    def list_move_targets(self):
+        """Folders creators live in (the parent of every destination), each with
+        its category label and how many creators are there — the one-click
+        targets of the Move dialog."""
+        state = self.load_state()
+        targets = {}
+        for c in (state.get("creators") or {}).values():
+            d = self._fwd(c.get("destination", ""))
+            if "/" not in d:
+                continue
+            parent = d.rsplit("/", 1)[0]
+            t = targets.setdefault(parent.lower(), {"path": parent, "count": 0})
+            t["count"] += 1
+        out = []
+        for t in targets.values():
+            major, sub = self._derive_category_pair(t["path"] + "/x")
+            t["label"] = " · ".join(p for p in (major, sub) if p) or t["path"]
+            t["exists"] = os.path.isdir(t["path"])
+            out.append(t)
+        out.sort(key=lambda t: t["path"].lower())
+        return out
+
+    def _plan_move(self, state, creator_id, target):
+        """What moving one creator into `target` would do: {id, name, src, dst,
+        new_id, status, note}. status ok/merge can go; anything else is skipped."""
+        creators = state.get("creators") or {}
+        c = creators.get(creator_id)
+        plan = {"id": creator_id, "name": "", "src": "", "dst": "", "new_id": "",
+                "status": "ok", "note": ""}
+        if not c:
+            plan.update(status="error", note="Creator not found.")
+            return plan
+        src = self._fwd(c.get("destination", ""))
+        plan["name"] = c.get("name") or self._basename(src)
+        if not src:
+            plan.update(status="error", note="Track-only creator — it has no folder to move.")
+            return plan
+        dst = self._fwd(creator_move.target_for(src, target))
+        new_id = self._norm_dest(dst)
+        plan.update(src=src, dst=dst, new_id=new_id)
+        if new_id == self._norm_dest(src):
+            plan.update(status="same", note="Already in this folder.")
+        elif creator_move.is_inside(dst, src):
+            plan.update(status="error", note="Can't move a folder inside itself.")
+        elif new_id in creators:
+            other = creators[new_id]
+            plan.update(status="error", note=(
+                f"“{other.get('name') or self._basename(dst)}” already uses that folder."))
+        elif (any(l.get("platform") in self.REAL_ONLY_PLATFORMS for l in c.get("links", []))
+                and not self._is_real_dest(dst)):
+            plan.update(status="error", note=(
+                "Has SimpCity/album links, which only work under P:\\Real."))
+        elif not os.path.isdir(src):
+            plan.update(status="ok", note=(
+                "Folder not found (NAS offline, or already moved by hand) — "
+                "only the record will point at the new place."
+                if os.path.isdir(dst) else
+                "Folder not found — is the drive connected?"))
+            if not os.path.isdir(dst):
+                plan["status"] = "error"
+        elif os.path.isdir(dst) and os.listdir(dst):
+            plan.update(status="merge", note=(
+                "A folder with this name is already there — contents will be merged "
+                "(nothing is overwritten)."))
+        return plan
+
+    def preview_move(self, creator_ids, target):
+        """Per-creator plan for the Move dialog (nothing is changed)."""
+        target = (target or "").strip()
+        if not target:
+            return {"error": "Pick where to move to."}
+        state = self.load_state()
+        return {"target": self._fwd(target),
+                "target_exists": os.path.isdir(target),
+                "plans": [self._plan_move(state, cid, target)
+                          for cid in (creator_ids or [])]}
+
+    def start_move_creators(self, creator_ids, target):
+        """Move creators' folders (with everything in them) into `target`, one at
+        a time, on the aux thread (so no download can run meanwhile). Pushes
+        onMoveProgress / onMoveComplete."""
+        if self._aux_busy():
+            return {"error": "Wait for the current download/operation to finish first."}
+        target = (target or "").strip()
+        ids = [i for i in (creator_ids or []) if i]
+        if not target or not ids:
+            return {"error": "Pick creators and where to move them."}
+        self._aux_cancel.clear()
+        self._creator_aux_thread = threading.Thread(
+            target=self._run_move, args=(ids, target), daemon=True)
+        self._creator_aux_thread.start()
+        return {"status": "started"}
+
+    def cancel_move(self):
+        self._aux_cancel.set()
+        return {"status": "cancelling"}
+
+    def _run_move(self, ids, target):
+        results = []
+        try:
+            for n, cid in enumerate(ids):
+                state = self.load_state()
+                plan = self._plan_move(state, cid, target)
+                base = {"index": n, "total": len(ids), "id": cid, "name": plan["name"]}
+                if self._aux_cancel.is_set():
+                    results.append({**plan, "status": "cancelled", "note": "Not started."})
+                    continue
+                if plan["status"] not in ("ok", "merge"):
+                    results.append({**plan, "status": "skipped" if plan["status"] == "same"
+                                    else "failed"})
+                    continue
+                self._push_js("onMoveProgress", {**base, "phase": "start",
+                                                 "src": plan["src"], "dst": plan["dst"]})
+                try:
+                    os.makedirs(os.path.dirname(plan["dst"]), exist_ok=True)
+                    res = creator_move.move_folder(
+                        plan["src"], plan["dst"],
+                        progress=lambda d, b=base: self._push_js(
+                            "onMoveProgress", {**b, **d}),
+                        should_cancel=self._aux_cancel.is_set)
+                except Exception as e:
+                    res = {"status": "failed", "error": str(e), "leftover": [],
+                           "conflicts": [], "files": 0, "bytes": 0}
+                status = res.get("status")
+                if status == "missing":
+                    # Nothing at the old place but the folder is at the new one
+                    # (moved by hand): just follow it.
+                    status = "moved"
+                if status in ("moved", "partial"):
+                    try:
+                        new_id = self._repoint_creator(cid, plan["dst"])
+                    except Exception as e:
+                        # Files moved but the record didn't: say exactly where
+                        # they are so nothing is lost.
+                        status, new_id = "failed", cid
+                        res["error"] = (f"Files are now in {plan['dst']}, but the "
+                                        f"creator couldn't be updated: {e}")
+                else:
+                    new_id = cid
+                results.append({
+                    **plan, "status": status, "new_id": new_id,
+                    "note": res.get("error") or "",
+                    "files": res.get("files", 0), "bytes": res.get("bytes", 0),
+                    "method": res.get("method", ""),
+                    "leftover": res.get("leftover", [])[:50],
+                    "leftover_count": len(res.get("leftover", [])),
+                    "conflicts": res.get("conflicts", [])[:50],
+                    "conflict_count": len(res.get("conflicts", [])),
+                })
+            try:
+                self._configure_media(self.load_state())
+            except Exception:
+                pass
+            self._push_js("onMoveComplete", {"results": results,
+                                             "cancelled": self._aux_cancel.is_set()})
+        except Exception as e:
+            self._push_js("onMoveComplete", {"results": results, "error": str(e)})
+
+    def _repoint_creator(self, old_id, new_dest):
+        """Point a creator record at its moved folder: re-keyed by the new path,
+        category re-derived, every other field kept. Everything else a creator
+        owns is keyed by its links (archive DBs, error stores, avatars) or lives
+        inside the folder (link manifests, fallback archives), so it follows."""
+        new_dest = self._fwd(new_dest)
+        new_id = self._norm_dest(new_dest)
+        with self._state_lock:
+            state = self._read_state_unlocked()
+        creators = state.get("creators") or {}
+        c = creators.pop(old_id, None)
+        if c is None:
+            raise RuntimeError("the creator was removed meanwhile")
+        major, sub = self._derive_category_pair(new_dest)
+        c = {**c, "destination": new_dest, "subcategory": sub,
+             "category": major or c.get("category", "")}
+        creators[new_id] = c
+        update = {"creators": creators}
+        if state.get("last_creator") == old_id:
+            update["last_creator"] = new_id
+        self.save_state(update)
+        return new_id
 
     def reset_link_archive(self, creator_id, link_url):
         """Clear one link's download history so its next download re-fetches
