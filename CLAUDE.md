@@ -55,6 +55,19 @@ broken precisely because only `pytest` was run. `pytest` is also not in
   is stored as `<service>:<id>` (`PawchiveLinks._slot`; the first keeps the bare
   id, so old manifests are unchanged). The attention panels tag every item with
   `site`/`site_label` and show per-site chips when more than one site is present.
+- **Move creators** (Creator bar ▸ Move…, `frontend/js/move.js`,
+  `backend/creator_move.py`, `Api.start_move_creators` on the aux thread so no
+  download can race it): moves one or many creators' whole folders into another
+  folder (targets = the parent of every destination, or Browse), keeping each
+  folder's name. Same volume → one rename (falls back to per-file renames when a
+  handle blocks the folder); other volume → copy every file via `.moving` +
+  size check, delete originals only once all arrived (cancel/failure removes the
+  partial copy, original untouched). Existing targets merge; a same-name file
+  of a different size is a conflict left in place, never overwritten. Then
+  `_repoint_creator` re-keys the record to the new path (category re-derived,
+  all other fields kept). Archive DBs / error stores / avatars are keyed by link
+  ids and manifests + fallback archives live inside the folder, so nothing is
+  re-downloaded.
 - **Bluesky** (Creator tab, link platform `bluesky`, fields `did`/`handle`):
   gallery-dl's `bluesky` extractor, laid out exactly like Twitter —
   `<dest>/Bluesky/<year>/` (videos) + `Bluesky/Images/<year>/`, named

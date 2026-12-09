@@ -159,6 +159,7 @@
                             <option value="name">Name A–Z</option>
                         </select>
                         <button class="btn btn-ghost btn-sm" id="btnConfigure" onclick="openConfigure()">Configure Links</button>
+                        <button class="btn btn-ghost btn-sm" id="btnMove" onclick="openMoveCreators()" title="Move creators' folders (with everything in them) to another location">Move…</button>
                         <button class="btn btn-secondary btn-sm" onclick="openNewCreator()">+ New</button>
                         <button class="btn btn-ghost btn-sm btn-icon" id="btnOpenFolder" onclick="openCreatorFolder()" title="Open folder in Explorer" aria-label="Open folder in Explorer">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -621,6 +622,48 @@
         </div>
     </div>
 
+    <!-- ── Move creators overlay ───────────────────────────────── -->
+    <div class="modal-overlay" id="moveOverlay">
+        <div class="modal modal-move" role="dialog" aria-modal="true" aria-labelledby="moveTitle">
+            <div class="modal-header">
+                <span id="moveTitle">Move creators</span>
+                <button class="modal-close" onclick="closeMoveCreators()" title="Close (Esc)" aria-label="Close">&times;</button>
+            </div>
+            <div class="modal-body move-body">
+                <div class="move-cols">
+                    <div class="move-col">
+                        <div class="section-title sub">1 · Creators <span class="field-hint" id="moveSelCount"></span></div>
+                        <div class="form-row">
+                            <input type="search" class="input-field" id="moveSearch" placeholder="Search creators…" autocomplete="off" spellcheck="false" oninput="renderMoveCreators()" aria-label="Search creators">
+                            <button class="btn btn-ghost btn-sm" onclick="moveSelectShown(true)" title="Tick every creator in the list below">All shown</button>
+                            <button class="btn btn-ghost btn-sm" onclick="moveSelectShown(false)">None</button>
+                        </div>
+                        <div class="move-list" id="moveCreatorList" role="group" aria-label="Creators to move"></div>
+                    </div>
+                    <div class="move-col">
+                        <div class="section-title sub">2 · Move to</div>
+                        <div class="move-list" id="moveTargetList" role="radiogroup" aria-label="Destination"></div>
+                        <div class="form-row mt-3">
+                            <button class="btn btn-secondary btn-sm" onclick="moveBrowse()">Browse for another folder…</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="section-title sub">3 · Check</div>
+                <div class="move-list move-preview" id="movePreview"><div class="field-hint">Tick creators and pick where they go.</div></div>
+                <div class="move-progress" id="moveProgress" hidden>
+                    <div class="move-progress-label" id="moveProgressLabel"></div>
+                    <div class="move-bar"><div class="move-bar-fill" id="moveBarFill"></div></div>
+                    <div class="field-hint move-progress-file" id="moveProgressFile"></div>
+                </div>
+                <div class="field-hint mt-3">Each creator's whole folder moves — year folders, site folders, <b>_latest</b>, extracted files and its links list — and keeps its name. Its download history is kept, so nothing is downloaded again. On the same drive this is instant; to another drive every file is copied and checked first, and the originals are deleted only once all of them have arrived. Existing files are never overwritten.</div>
+            </div>
+            <div class="modal-footer">
+                <button class="btn btn-ghost btn-sm" id="moveCloseBtn" onclick="closeMoveCreators()">Close</button>
+                <button class="btn btn-primary btn-sm" id="moveGoBtn" onclick="startMoveCreators()" disabled>Move</button>
+            </div>
+        </div>
+    </div>
+
     <!-- ── PMV creator editor ──────────────────────────────────── -->
     <div class="modal-overlay" id="pmvEditorOverlay">
         <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pmvEditorTitle">
@@ -994,6 +1037,7 @@
     <script src="js/pmv.js"></script>
     <script src="js/pmv_latest.js"></script>
     <script src="js/overlays.js"></script>
+    <script src="js/move.js"></script>
     <script src="js/app.js"></script>
 </body>
 </html>
